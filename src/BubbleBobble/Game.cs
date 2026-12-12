@@ -12,11 +12,12 @@ sealed class Hero(int id)
     public bool Moving, Held, Latched;
     public Prize Power;
     public bool Active => Lives > 0 && Down == 0;
+    public int StartX => Id == 0 ? 32 : 224;
     public bool Powered(Prize p) => Boost > 0 && Power == p;
 
     public void Spawn(int shield)
     {
-        X = Id == 0 ? 32 : 224;
+        X = StartX;
         Facing = Id == 0 ? 1 : -1;
         Y = Arena.Ground;
         Shield = shield;
@@ -55,14 +56,16 @@ sealed partial class Game
         Sound?.Invoke(Cue.Start);
     }
 
-    void Load(int round)
+    void Load(int round, bool descend = false)
     {
         Round = round;
         Tick = Clear = Warning = 0;
         Scene = Scene.Playing;
         Enemies.Clear();
         foreach (var s in Room.Wave) Enemies.Add(new(s));
-        foreach (var h in Heroes) h.Spawn(0);
+        DescentTick = -1;
+        if (descend) BeginDescent();
+        else foreach (var h in Heroes) h.Spawn(0);
         Orbs.Clear();
         Effects.Clear();
         Drops.Clear();
@@ -79,6 +82,7 @@ sealed partial class Game
     public void Step(Input one, Input two = default)
     {
         if (Scene != Scene.Playing) return;
+        if (Descending) { StepDescent(); return; }
         if (Warning > 0) { Warning--; return; }
         Tick++;
         Notes.RemoveAll(p => Tick - p.Start > 52);
@@ -121,7 +125,7 @@ sealed partial class Game
         else if (--Clear == 0)
         {
             if (Round + 1 == Rounds.All.Length) Scene = Scene.Won;
-            else Load(Round + 1);
+            else Load(Round + 1, descend: true);
         }
     }
 
@@ -178,7 +182,7 @@ sealed partial class Game
         }
         if (h.Cooldown > 0) h.Cooldown--;
         else if (!keys.Fire) h.Latched = false;
-        else if (!h.Latched && Clear == 0) Shoot(h);
+        else if (!h.Latched) Shoot(h);
     }
 
     bool Land(int x, int before, ref int y, int radius = 7)

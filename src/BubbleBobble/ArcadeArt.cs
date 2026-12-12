@@ -66,21 +66,63 @@ sealed partial class Renderer(Assets assets)
         }
     }
 
-    void Board(Arena room)
+    void Board(Arena room, int offset = 0)
     {
         foreach (var s in room.Shelves)
         {
-            DrawRectangle(s.X, s.Y + 6, s.Width, 4, Ink(0x271341));
-            Tiles(room.Tile, room.Palette, s.X, s.Y, s.Width);
-            DrawRectangle(s.X, s.Y, s.Width, 1, Ink(0xffffff, 118));
-            if (s.Y == 232) Tiles(room.Tile, room.Palette, s.X, 24, s.Width);
+            int y = s.Y + offset;
+            DrawRectangle(s.X, y + 6, s.Width, 4, Ink(0x271341));
+            Tiles(room.Tile, room.Palette, s.X, y, s.Width);
+            DrawRectangle(s.X, y, s.Width, 1, Ink(0xffffff, 118));
+            if (s.Y == 232) Tiles(room.Tile, room.Palette, s.X, 24 + offset, s.Width);
         }
         for (int y = 24; y < 240; y += 8)
         {
-            Tiles(room.Tile, room.Palette, 0, y, 16);
-            Tiles(room.Tile, room.Palette, 240, y, 16);
+            Tiles(room.Tile, room.Palette, 0, y + offset, 16);
+            Tiles(room.Tile, room.Palette, 240, y + offset, 16);
         }
-        DrawRectangle(0, 24, 8, 216, Ink(0x170329, 110));
-        DrawRectangle(248, 24, 8, 216, Ink(0x170329, 110));
+        DrawRectangle(0, 24 + offset, 8, 216, Ink(0x170329, 110));
+        DrawRectangle(248, 24 + offset, 8, 216, Ink(0x170329, 110));
+    }
+
+    void ScrollingBoards(Game game)
+    {
+        var previous = Rounds.All[game.Round - 1];
+        int offset = -game.Scroll;
+        Board(previous, offset);
+        // Extend the floor and ceiling across the space between playfields.
+        for (int y = Game.Height; y < Game.RoomStride + 24; y += 8)
+        {
+            var room = y < Game.RoomStride ? previous : game.Room;
+            Tiles(room.Tile, room.Palette, 0, y + offset, Game.Width);
+        }
+        Board(game.Room, offset + Game.RoomStride);
+    }
+
+    void FloatingHero(Hero h, Game game)
+    {
+        int palette = h.Id == 0 ? 7 : 8;
+        if (game.ReleaseAge >= 10)
+        {
+            Sprite(0xa6c, h.X, h.Y, palette, h.Id == 0);
+            return;
+        }
+
+        int code = game.ReleaseAge switch
+        {
+            >= 4 => 0x1394,
+            >= 0 => 0x1374,
+            _ => (game.DescentTick / 10) switch
+            {
+                0 => 0x1304, 1 => 0x130c, 2 => 0x1314, 3 => 0x1334, 4 => 0x133c,
+                5 => 0x1344,
+                _ => game.DescentTick / 10 % 2 == 0 ? 0x1344 : 0x1364
+            }
+        };
+        // Each 32-pixel frame spans two columns in two separate atlas rows.
+        Sprite(code, h.X - 8, h.Y - 8, palette);
+        Sprite(code + 4, h.X + 8, h.Y - 8, palette);
+        Sprite(code + 24, h.X - 8, h.Y + 8, palette);
+        Sprite(code + 28, h.X + 8, h.Y + 8, palette);
     }
 }

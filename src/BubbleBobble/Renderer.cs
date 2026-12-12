@@ -24,9 +24,10 @@ sealed partial class Renderer
             Title(clock, selected, game.Best);
             return;
         }
-        int t = game.Tick;
+        int t = game.Descending ? game.DescentTick : game.Tick;
         Sky(t, false);
-        Board(game.Room);
+        if (game.Descending) ScrollingBoards(game);
+        else Board(game.Room);
         foreach (var p in game.Drops)
             if (p.Age < 510 || p.Age % 10 < 6)
                 Sprite(p.Art, p.X, p.Y - (p.Landed ? (int)(1 + Math.Sin(t / 9f)) : 0), p.Kind == Prize.Fruit ? 9 : 7);
@@ -46,6 +47,11 @@ sealed partial class Renderer
         foreach (var f in game.Effects) DrawEffect(f);
         foreach (var h in game.Heroes)
         {
+            if (game.Descending)
+            {
+                if (h.Active) FloatingHero(h, game);
+                continue;
+            }
             if (h.Lives == 0 || h.Down is > 0 and < 90 || h.Shield % 8 >= 5) continue;
             int art = HeroFrame(h, t);
             int y = h.Down > 0 ? h.Y - (int)(20 * Math.Sin((186 - h.Down) * Math.PI / 96)) : h.Y;
@@ -73,10 +79,10 @@ sealed partial class Renderer
         else if (game.Clear > 0)
         {
             if (game.Clear > 360) Banner("ROOM CLEAR", Gold);
-            else if (game.Clear < 90) Banner(game.Round == Rounds.All.Length - 1 ? "VICTORY" : "NEXT ROOM", Aqua);
+            else if (game.Clear < 90 && game.Round == Rounds.All.Length - 1) Banner("VICTORY", Aqua);
             else Caption("Collect fruit   " + (game.Clear + 59) / 60, 34, Gold);
         }
-        else if (t < 70) Banner(game.Room.Name, White);
+        else if (!game.Descending && t < 70) Banner(game.Room.Name, White);
         if (game.Scene != Scene.Playing) Overlay(game);
     }
 
