@@ -55,20 +55,13 @@ sealed class Arena
 
     public bool Vent(int x) => Open && (Math.Abs(x - 88) <= 8 || Math.Abs(x - 168) <= 8);
 
-    // Air is a separate 8-pixel field. Thin ledges can pass bubbles.
+    // A bubble samples the current only on crossing a cell boundary.
     public Wind Current(int x, int y)
     {
-        x = (x + 4) & ~7;
-        y = (y + 4) & ~7;
-        if (Vent(x) && y <= Top + 8) return Wind.Up;
-        if (y <= Top + 8)
-            return x < Collector ? Wind.Right : x > Collector ? Wind.Left : Wind.Down;
-        if (x == Collector && y < Top + 32) return Wind.Down;
-        if (y == Top + 32 && Math.Abs(x - Collector) < 24)
-            return x < Collector ? Wind.Left : Wind.Right;
-        if (y is 104 or 144 or 184 && Math.Abs(x - Collector) > 64)
-            return x < Collector ? Wind.Right : Wind.Left;
-        return Wind.Up;
+        if (y >= Top + 32 || Vent(x)) return Wind.Up;
+        if (x < Collector - 16) return Wind.Right;
+        if (x >= Collector + 16) return Wind.Left;
+        return y < Top + 24 ? Wind.Down : Wind.Up;
     }
 }
 

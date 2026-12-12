@@ -34,7 +34,7 @@ sealed partial class Renderer
         foreach (var e in game.Enemies)
         {
             if (e.Captive || e.Wait > 0) continue;
-            int frame = (t / 6 + e.Entry.Delay) % 4;
+            int frame = e.WindingUp ? 0 : (t / (e.Furious ? 4 : 6) + e.Entry.Delay) % 4;
             int tile = e.Entry.Kind switch
             {
                 Species.Hopper => 0x97c + 4 * (frame % 3),

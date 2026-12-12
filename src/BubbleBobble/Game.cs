@@ -26,14 +26,6 @@ sealed class Hero(int id)
     }
 }
 
-sealed class Monster(Spawn s)
-{
-    public readonly Spawn Entry = s;
-    public int X = s.X, Y = Arena.Top - 16, Direction = s.Direction, Wait = s.Delay;
-    public int Jump, Fall, Guard;
-    public bool Entering = true, Captive, Furious;
-}
-
 sealed partial class Game
 {
     public const int Width = 256, Height = 240, ClearDelay = 426;
@@ -62,7 +54,7 @@ sealed partial class Game
         Tick = Clear = Warning = 0;
         Scene = Scene.Playing;
         Enemies.Clear();
-        foreach (var s in Room.Wave) Enemies.Add(new(s));
+        foreach (var s in Room.Wave) Enemies.Add(new(s, Enemies.Count, round == 0 ? 0 : 180));
         DescentTick = -1;
         if (descend) BeginDescent();
         else foreach (var h in Heroes) h.Spawn(0);
@@ -114,6 +106,9 @@ sealed partial class Game
                 Near(e.X, e.Y, h.X, h.Y, 10))) continue;
             h.Down = 186;
             h.Boost = 0;
+            // Losing a life ends escape anger. Hurry-up speed lasts for the room.
+            if (Tick < 1800)
+                foreach (var e in Enemies) e.Furious = false;
             Sound?.Invoke(Cue.Hurt);
         }
         if (Enemies.Count != 0) return;
@@ -195,63 +190,5 @@ sealed partial class Game
             return true;
         }
         return false;
-    }
-
-    void MoveEnemy(Monster e)
-    {
-        if (e.Wait > 0 && --e.Wait > 0) return;
-        if (e.Guard > 0) e.Guard--;
-        if (e.Entering)
-        {
-            if (++e.Y >= e.Entry.Y) e.Entering = false;
-            return;
-        }
-        var target = Heroes.Where(h => h.Active).MinBy(h => Math.Abs(h.X - e.X) + Math.Abs(h.Y - e.Y));
-        int speed = Math.Min(40, Room.Speed + (e.Furious ? 6 : 0));
-        int count = Steps(Tick - 1, speed);
-        if (e.Entry.Kind == Species.Flyer)
-        {
-            if (target != null && Tick % 72 == 0)
-                e.Direction = target.X < e.X ? -1 : 1;
-            if (target != null && Tick % 3 == 0) e.Y += Math.Sign(target.Y - e.Y);
-            if (Tick % 4 == 0) e.Y += Tick % 96 < 48 ? 1 : -1;
-            e.Y = Math.Clamp(e.Y, Arena.Top, Arena.Ground);
-            for (int i = 0; i < count; i++) Walk(e);
-            return;
-        }
-        if (e.Jump == 0 && !Room.Supported(e.X, e.Y))
-        {
-            e.Y++;
-            e.Fall++;
-            if (e.Y > Height + 8) e.Y = Arena.Top;
-            return;
-        }
-        if (e.Fall > 0)
-        {
-            e.Fall = 0;
-            if (target != null && e.Entry.Kind == Species.Hopper)
-                e.Direction = target.X < e.X ? -1 : 1;
-        }
-        if (e.Jump == 0 && e.Y > Arena.Top + 32 && target != null &&
-            (e.Entry.Kind == Species.Hopper || e.Furious) && Tick % 90 == e.Entry.Delay % 90)
-        {
-            e.Direction = target.X < e.X ? -1 : 1;
-            if (target.Y < e.Y || e.Entry.Kind == Species.Hopper) e.Jump = 1;
-        }
-        for (int i = 0; i < count; i++)
-        {
-            Walk(e);
-            if (e.Jump == 0) continue;
-            int before = e.Y;
-            e.Y += JumpDelta(e.Jump++ - 1);
-            if (e.Y < Arena.Top) { e.Y = Arena.Top; e.Jump = 0; }
-            if (e.Jump > 61 || e.Y > before && Land(e.X, before, ref e.Y)) e.Jump = 0;
-        }
-    }
-
-    static void Walk(Monster e)
-    {
-        if (e.X + e.Direction is < Arena.Left or > Arena.Right) e.Direction *= -1;
-        e.X += e.Direction;
     }
 }
