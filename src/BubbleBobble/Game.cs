@@ -1,19 +1,19 @@
 namespace BubbleBobble;
 
 enum Scene { Title, Playing, Paused, Lost, Won }
-enum Cue { Jump, Blow, Pop, Hurt, Clear, Collect, Bonus, Start }
+enum Cue { Jump, Blow, Pop, Hurt, Clear, Collect, Bonus, Start, Fruit, Upgrade, Life, Chain, Hurry, Baron, Volley }
 readonly record struct Input(int Move, bool Jump, bool Fire);
-readonly record struct Floater(int X, int Y, int Start, string Label, bool Burst = false);
+readonly record struct Floater(int X, int Y, int Start, string Label);
 sealed class Hero(int id)
 {
     public readonly int Id = id;
-    public int Score, Lives = 3, NextLife = 30000;
-    public int X, Y, Facing, Air, Falling, Shield, Down, Stun, Cooldown, Spit, Boost;
-    public bool Moving, Held, Latched;
-    public Prize Power;
+    public int Score, Lives = 3, LivesEarned;
+    public int X, Y, Facing, Air, Falling, Shield, Down, Stun, Cooldown, Spit;
+    public bool Moving, Held, Latched, Thunder;
+    public Upgrade Powers;
     public bool Active => Lives > 0 && Down == 0;
     public int StartX => Id == 0 ? 32 : 224;
-    public bool Powered(Prize p) => Boost > 0 && Power == p;
+    public bool Powered(Upgrade power) => (Powers & power) != 0;
 
     public void Spawn(int shield)
     {
@@ -35,15 +35,25 @@ sealed partial class Game
     public int Clear { get; private set; }
     public int Warning { get; private set; }
     public int Best { get; private set; }
-    public Arena Room => Rounds.All[Round];
+    public Campaign Campaign { get; private set; }
+    public Arena[] Rooms { get; private set; } = Rounds.All;
+    public Arena Room => Rooms[Round];
     public Hero[] Heroes { get; private set; } = [];
     public readonly List<Monster> Enemies = [];
     public readonly List<Floater> Notes = [];
     public event Action<Cue>? Sound;
 
-    public void Begin(int players, int round = 0)
+    public void Begin(int players, int round = 0, Campaign campaign = Campaign.Arcade)
     {
+        Campaign = campaign;
+        Rooms = campaign switch
+        {
+            Campaign.Arcade => ArcadeRounds.Normal,
+            Campaign.Super => ArcadeRounds.Super,
+            _ => Rounds.All
+        };
         Heroes = players == 2 ? [new(0), new(1)] : [new(0)];
+        progress = new();
         Load(round);
         Sound?.Invoke(Cue.Start);
     }
@@ -55,12 +65,14 @@ sealed partial class Game
         Scene = Scene.Playing;
         Enemies.Clear();
         foreach (var s in Room.Wave) Enemies.Add(new(s, Enemies.Count, round == 0 ? 0 : 180));
+        StartHazards();
         DescentTick = -1;
         if (descend) BeginDescent();
         else foreach (var h in Heroes) h.Spawn(0);
         Orbs.Clear();
+        Bursts.Clear();
         Effects.Clear();
-        Drops.Clear();
+        PrepareRewards();
         Notes.Clear();
     }
 
@@ -78,17 +90,22 @@ sealed partial class Game
         if (Warning > 0) { Warning--; return; }
         Tick++;
         Notes.RemoveAll(p => Tick - p.Start > 52);
-        if (Tick == 1800 && Clear == 0)
+        Bursts.RemoveAll(p => Tick - p.Start >= PopDuration);
+        if (Tick == Room.HurryAt && Clear == 0)
         {
             Warning = 89;
             foreach (var e in Enemies) e.Furious = true;
-            Sound?.Invoke(Cue.Hurt);
+            Sound?.Invoke(Cue.Hurry);
         }
         foreach (var h in Heroes)
         {
             if (h.Down > 0)
             {
-                if (--h.Down == 0 && --h.Lives > 0) h.Spawn(100);
+                if (--h.Down == 0 && --h.Lives > 0)
+                {
+                    h.Spawn(100);
+                    if (Boss != null) h.Powers = Upgrade.Speed | Upgrade.Rapid | Upgrade.Shoes;
+                }
                 continue;
             }
             if (h.Active) Control(h, h.Id == 0 ? one : two);
@@ -98,28 +115,34 @@ sealed partial class Game
             if (!e.Captive) MoveEnemy(e);
         BubbleTick();
         EffectTick();
+        AdvanceHazards();
         RewardTick();
         foreach (var h in Heroes)
         {
             if (!h.Active || h.Shield > 0 || Riding(h)) continue;
-            if (!Enemies.Any(e => !e.Captive && !e.Entering && e.Guard == 0 &&
+            if (!Danger(h) && !Enemies.Any(e => !e.Captive && !e.Entering && e.Guard == 0 &&
                 Near(e.X, e.Y, h.X, h.Y, 10))) continue;
             h.Down = 186;
-            h.Boost = 0;
+            h.Powers = Upgrade.None;
+            ResetThunder(h);
+            Barons.RemoveAll(b => b.Target == h);
             // Losing a life ends escape anger. Hurry-up speed lasts for the room.
-            if (Tick < 1800)
+            if (Tick < Room.HurryAt)
                 foreach (var e in Enemies) e.Furious = false;
             Sound?.Invoke(Cue.Hurt);
         }
-        if (Enemies.Count != 0) return;
+        if (Enemies.Count != 0 || Boss != null) return;
         if (Clear == 0)
         {
             Clear = ClearDelay;
+            Shots.Clear();
+            Barons.Clear();
+            ClearRewards();
             Sound?.Invoke(Cue.Clear);
         }
         else if (--Clear == 0)
         {
-            if (Round + 1 == Rounds.All.Length) Scene = Scene.Won;
+            if (Round + 1 == Rooms.Length) Scene = Scene.Won;
             else Load(Round + 1, descend: true);
         }
     }
@@ -144,6 +167,7 @@ sealed partial class Game
 
     void Leap(Hero h)
     {
+        progress.Jumps++;
         h.Air = 1;
         h.Falling = 0;
         Sound?.Invoke(Cue.Jump);
@@ -153,23 +177,25 @@ sealed partial class Game
     {
         if (h.Shield > 0) h.Shield--;
         if (h.Spit > 0) h.Spit--;
-        if (h.Boost > 0) h.Boost--;
         if (h.Stun > 0) { h.Stun--; keys = default; }
         if (Riding(h)) return;
         h.Moving = keys.Move != 0;
         if (h.Moving) h.Facing = keys.Move;
         if (keys.Jump && !h.Held && h.Air == 0 && Room.Supported(h.X, h.Y)) Leap(h);
         h.Held = keys.Jump;
-        int steps = Steps(Tick - 1, h.Powered(Prize.Boots) ? 16 : 12);
+        int steps = h.Powered(Upgrade.Shoes) ? (Tick % 10 == 0 ? 1 : 2) : Steps(Tick - 1, 12);
         for (int i = 0; i < steps; i++)
         {
-            h.X = Math.Clamp(h.X + keys.Move, Arena.Left, Arena.Right);
+            int nextX = Room.Blocked(h.X, h.Y, keys.Move) ? h.X : h.X + keys.Move;
+            // Each successful pixel of movement adds the current speed step count.
+            if (h.X != nextX) progress.Distance += steps;
+            h.X = nextX;
             if (h.Air == 0 && Room.Supported(h.X, h.Y)) continue;
             int dy = h.Air != 0 ? JumpDelta(h.Air++ - 1) : Math.Min(3, 1 + h.Falling++ / 10);
             if (h.Air > 61) h.Air = 0;
             int before = h.Y;
             h.Y += dy;
-            if (h.Y < Arena.Top && before >= Arena.Top) { h.Y = Arena.Top; h.Air = 0; }
+            if (h.Y < Arena.Top && before >= Arena.Top && !Room.Vent(h.X)) { h.Y = Arena.Top; h.Air = 0; }
             if (dy >= 0 && Contact(h, before, true)) break;
             if (dy < 0) Contact(h, before, false);
             if (dy > 0 && Land(h.X, before, ref h.Y)) h.Air = h.Falling = 0;

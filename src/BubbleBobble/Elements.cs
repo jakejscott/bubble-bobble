@@ -19,7 +19,17 @@ sealed partial class Game
         foreach (var f in Effects.ToArray())
         {
             f.Age++;
-            if (f.Kind == Element.Lightning) f.X += f.Direction * 5;
+            if (f.Kind == Element.Lightning)
+            {
+                f.X += f.Direction * 5;
+                if (Boss is { Dangerous: true } boss && Near(f.X, f.Y, boss.X, boss.Y, 44))
+                {
+                    boss.Hits = Math.Min(SuperDrunk.Health, boss.Hits + 1);
+                    boss.Flash = 6;
+                    Effects.Remove(f);
+                    continue;
+                }
+            }
             else if (f.Surface is not { } floor)
             {
                 f.Y += 3;
@@ -53,9 +63,9 @@ sealed partial class Game
                 if (f.Spread > 0 && f.Surface is { } s && !s.Supports(e.X)) continue;
                 Defeat(f.Owner, e, e.X, e.Y, f.Kind switch
                 {
-                    Element.Fire => Prize.Red,
-                    Element.Water => Prize.Blue,
-                    _ => Prize.Gold
+                    Element.Fire => new Prize(0xca8, 7, 2000),
+                    Element.Water => new Prize(0xc9c, 10, 2000),
+                    _ => new Prize(0xca4, 7, 2000)
                 });
             }
             if (f.Kind == Element.Water && f.Rider == null)

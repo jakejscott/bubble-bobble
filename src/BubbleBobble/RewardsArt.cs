@@ -5,6 +5,24 @@ namespace BubbleBobble;
 
 sealed partial class Renderer
 {
+    void DrawPickup(Pickup item)
+    {
+        if (item.Delay > 0) return;
+        if (item.Enemy is { } enemy)
+        {
+            int tile = 0xc04 + 16 * SpriteIndex(enemy.Kind);
+            Sprite(tile + 4 * (enemy.Age / 5 % 4), enemy.X, enemy.Y, 7, enemy.Direction > 0);
+        }
+        else if (item.Remaining > 90 || item.Remaining % 10 < 6)
+            Sprite(item.Prize.Art, item.X, item.Y, item.Prize.Palette);
+    }
+
+    static int SpriteIndex(Species kind) => kind switch
+    {
+        Species.ZenChan => 0, Species.Banebou => 1, Species.Mighta => 2, Species.Hidegons => 3,
+        Species.Pulpul => 4, Species.Monsta => 5, Species.Invader => 6, _ => 7
+    };
+
     void Bubble(Orb b)
     {
         int frame = b.Age / 7 % 3;
@@ -17,12 +35,8 @@ sealed partial class Renderer
         };
         if (b.Prisoner is { } e)
         {
-            int baseCode = e.Entry.Kind switch
-            {
-                Species.Walker => 0x1504,
-                Species.Hopper => 0x1534,
-                _ => 0x1564
-            };
+            ReadOnlySpan<int> bases = [0x1504,0x1534,0x1564,0x1604,0x1634,0x1664,0x1694,0x1594];
+            int baseCode = bases[SpriteIndex(e.Entry.Kind)];
             code = baseCode + 4 * frame;
             if (b.Flashes && b.Age % 12 < 6) code += 0x18;
         }

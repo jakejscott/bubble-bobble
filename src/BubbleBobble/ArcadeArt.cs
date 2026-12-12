@@ -68,6 +68,20 @@ sealed partial class Renderer(Assets assets)
 
     void Board(Arena room, int offset = 0)
     {
+        if (room.Map != null)
+        {
+            for (int row = 4; row <= 29; row++)
+            for (int col = 0; col < 32; col++)
+            {
+                if (room.Map[row][col] != '#') continue;
+                int x = col * 8, y = row * 8 + offset;
+                if (room.Map[row + 1][col] != '#')
+                    DrawRectangle(x + 3, y + 4, 8, 8, Ink(0x302448));
+                int code = col is < 2 or >= 30 ? room.Tile - 4 + (col & 1) + (row & 1) * 2 : room.Tile;
+                Tiles(code, room.Palette, x, y, 8);
+            }
+            return;
+        }
         foreach (var s in room.Shelves)
         {
             int y = s.Y + offset;
@@ -87,7 +101,7 @@ sealed partial class Renderer(Assets assets)
 
     void ScrollingBoards(Game game)
     {
-        var previous = Rounds.All[game.Round - 1];
+        var previous = game.Rooms[game.Round - 1];
         int offset = -game.Scroll;
         Board(previous, offset);
         // Extend the floor and ceiling across the space between playfields.

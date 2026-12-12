@@ -8,6 +8,8 @@ sealed partial class Renderer
 {
     public static readonly Rectangle Play = new(52, 154, 152, 20);
     public static readonly Rectangle Coop = new(52, 178, 152, 18);
+    public static readonly Rectangle Mode = new(52, 142, 152, 12);
+    public static readonly Rectangle Replay = new(52, 187, 152, 20);
 
     public void Present(Texture2D canvas, Rectangle view)
     {
@@ -16,33 +18,45 @@ sealed partial class Renderer
         EndShaderMode();
     }
 
-    public void Draw(Game game, int clock, int selected)
+    public void Draw(Game game, int clock, int selected, Campaign campaign = Campaign.Arcade)
     {
         ClearBackground(Dark);
+        if (game.Scene != Scene.Won) endingStart = null;
         if (game.Scene == Scene.Title)
         {
-            Title(clock, selected, game.Best);
+            Title(clock, selected, game.Best, campaign);
+            return;
+        }
+        if (game.Scene == Scene.Won && game.Room.Final)
+        {
+            EndingScreen(game, clock);
             return;
         }
         int t = game.Descending ? game.DescentTick : game.Tick;
         Sky(t, false);
         if (game.Descending) ScrollingBoards(game);
         else Board(game.Room);
-        foreach (var p in game.Drops)
-            if (p.Age < 510 || p.Age % 10 < 6)
-                Sprite(p.Art, p.X, p.Y - (p.Landed ? (int)(1 + Math.Sin(t / 9f)) : 0), p.Kind == Prize.Fruit ? 9 : 7);
+        foreach (var p in game.Drops) DrawPickup(p);
         foreach (var e in game.Enemies)
         {
             if (e.Captive || e.Wait > 0) continue;
             int frame = e.WindingUp ? 0 : (t / (e.Furious ? 4 : 6) + e.Entry.Delay) % 4;
             int tile = e.Entry.Kind switch
             {
-                Species.Hopper => 0x97c + 4 * (frame % 3),
-                Species.Flyer => 0x930 + 4 * frame,
+                Species.Banebou => e.Motion == Motion.Leaping ? 0xb98 + 4 * (frame % 3) : 0xba4,
+                Species.Monsta => (e.Furious ? 0x14d4 : 0x14cc) + 4 * (frame % 2),
+                Species.Pulpul => 0xb68 + 4 * frame,
+                Species.Mighta => (e.Aim > 0 ? 0x1028 : 0x1008) + 16 * (frame % 2),
+                Species.Hidegons => 0x1e04 + 4 * frame,
+                Species.Drunk => 0x1f04 + 4 * (frame % 3),
+                Species.Invader => 0x974 + 4 * (frame % 2),
                 _ => 0x964 + 4 * frame
             };
-            Sprite(tile, e.X, e.Y, e.Furious ? 9 : 7, e.Direction > 0);
+            int palette = e.Entry.Kind == Species.Drunk ? 12 : 7;
+            Sprite(tile, e.X, e.Y, e.Furious ? 9 : palette, e.Direction > 0);
+            if (e.Aim > 0 && t % 6 < 3) Star(e.X + e.Direction * 7, e.Y - 7, Gold);
         }
+        if (!game.Descending) DrawHazards(game);
         foreach (var b in game.Orbs) Bubble(b);
         foreach (var f in game.Effects) DrawEffect(f);
         foreach (var h in game.Heroes)
@@ -56,30 +70,31 @@ sealed partial class Renderer
             int art = HeroFrame(h, t);
             int y = h.Down > 0 ? h.Y - (int)(20 * Math.Sin((186 - h.Down) * Math.PI / 96)) : h.Y;
             Sprite(art, h.X, y, h.Id == 0 ? 7 : 8, h.Facing > 0);
-            if (h.Boost > 0 && t % 20 < 12) Star(h.X - 8, y - 8, Gold);
+        }
+        foreach (var p in game.Bursts)
+        {
+            int age = t - p.Start;
+            if (age >= 18) continue;
+            Sprite(0x894 + 4 * (age / 6), p.X, p.Y);
+            for (int d = -1; d <= 1; d += 2)
+                Star(p.X + d * (5 + age), p.Y - age / 2, age % 4 < 2 ? White : Aqua);
         }
         foreach (var p in game.Notes)
         {
             int age = t - p.Start;
-            if (p.Burst && age < 18)
-            {
-                Sprite(0x894 + 4 * (age / 6), p.X, p.Y);
-                for (int d = -1; d <= 1; d += 2)
-                    Star(p.X + d * (5 + age), p.Y - age / 2, age % 4 < 2 ? White : Aqua);
-            }
-            if (p.Label.Length == 0) continue;
             int w = (int)MeasureTextEx(assets.Small, p.Label, 8, 0).X;
             int x = Math.Clamp(p.X - w / 2, 16, 240 - w);
             int y = Math.Max(33, p.Y - 10 - age / 3);
-            Small(p.Label, x + 1, y + 1, Dark);
+            DrawRectangle(x - 1, y - 1, w + 2, 10, Ink(0x06051b, 205));
             Small(p.Label, x, y, Gold);
         }
         Hud(game);
         if (game.Warning > 0) Banner("HURRY UP", Pink);
+        else if (game.Room.Final && game.Clear > 0) Banner("VICTORY", Aqua);
         else if (game.Clear > 0)
         {
             if (game.Clear > 360) Banner("ROOM CLEAR", Gold);
-            else if (game.Clear < 90 && game.Round == Rounds.All.Length - 1) Banner("VICTORY", Aqua);
+            else if (game.Clear < 90 && game.Round == game.Rooms.Length - 1) Banner("VICTORY", Aqua);
             else Caption("Collect fruit   " + (game.Clear + 59) / 60, 34, Gold);
         }
         else if (!game.Descending && t < 70) Banner(game.Room.Name, White);
@@ -122,11 +137,19 @@ sealed partial class Renderer
             Word($"{h.Id + 1}P", x, 3, accent);
             Word($"{h.Score:0000000}", x + 18, 3, White);
             Sprite(0xa44, x + 7, 16, h.Id == 0 ? 7 : 8, true);
-            Word(h.Lives.ToString(), x + 19, 14, accent);
-            if (h.Boost > 0) Small(h.Power + " " + (h.Boost + 59) / 60, x + 30, 13, Gold);
+            Word(h.Lives.ToString(), x + 16, 14, accent);
+            int icon = x + 38;
+            foreach (var prize in Prizes.Upgrades)
+            {
+                if (!h.Powered(prize.Power)) continue;
+                int slot = prize.Art / 4;
+                DrawTexturePro(assets.Atlas(prize.Palette), new(slot % 64 * 16, slot / 64 * 16, 16, 16),
+                    new(icon - 5, 12, 11, 11), Vector2.Zero, 0, Color.White);
+                icon += 11;
+            }
         }
         Center("ROOM " + (g.Round + 1).ToString("00"), 3, Gold);
-        Center(g.Clear > 0 ? "CLEARED" : "LEFT " + g.Enemies.Count, 14, Pink);
+        Center(g.Clear > 0 ? "CLEARED" : g.Boss is { } b ? $"BOSS {SuperDrunk.Health - b.Hits}" : "LEFT " + g.Enemies.Count, 14, Pink);
         if (g.Heroes.Length == 1)
         {
             Word("BEST", 187, 3, Pink);
@@ -162,7 +185,7 @@ sealed partial class Renderer
         }
     }
 
-    void Title(int t, int selected, int best)
+    void Title(int t, int selected, int best, Campaign campaign)
     {
         Sky(t, true);
         for (int i = 0; i < 12; i++)
@@ -186,6 +209,12 @@ sealed partial class Renderer
         Sprite(0x1504 + 4 * (t / 7 % 3), 128, 118 + bob, 7, false, 2);
         Sprite(0x80c, 99, 122 - bob);
         Sprite(0x83c, 157, 122 - bob);
+        Caption(campaign switch
+        {
+            Campaign.Super => "< SUPER   100 ROUNDS >",
+            Campaign.Remix => "< REMIX   12 ROOMS >",
+            _ => "< ARCADE   100 ROUNDS >"
+        }, 145, Gold);
         Button(Play, "1 PLAYER", selected == 0);
         Button(Coop, "2 PLAYERS", selected == 1);
         Caption(selected == 0 ? "ARROWS  Move / jump    SPACE  Blow" : "P1  Arrows + Space    P2  WASD + F", 202, White);

@@ -7,12 +7,12 @@ readonly record struct Shelf(int X, int Y, int Width)
     public bool Supports(int x, int radius = 7) => x + radius >= X && x - radius < End;
 }
 
-enum Species { Walker, Hopper, Flyer }
+enum Species { ZenChan, Banebou, Monsta, Hidegons, Pulpul, Mighta, Invader, Drunk }
 enum Element { Plain, Water, Lightning, Fire }
 readonly record struct Spawn(int X, int Y, int Delay, int Direction, Species Kind);
 enum Wind { Up, Right, Left, Down }
 
-sealed class Arena
+sealed partial class Arena
 {
     public const int Left = 24, Right = 232, Top = 40, Ground = 224;
     public readonly string Name;
@@ -21,7 +21,7 @@ sealed class Arena
     public readonly Shelf[] Shelves;
     public readonly Spawn[] Wave;
     public readonly bool Open;
-    public readonly int BonusX, BonusY;
+    public readonly int BonusX, BonusY, PowerX, PowerY;
 
     public Arena(string name, int tile, int palette, int speed, int flow, int seconds, int collector,
         bool open, Element special, string[] rows, Spawn[] wave)
@@ -41,6 +41,9 @@ sealed class Arena
         }
         var perch = shelves.OrderBy(s => Math.Abs(s.Y - 112) + Math.Abs(s.X + s.Width / 2 - collector)).First();
         (BonusX, BonusY) = (perch.X + perch.Width / 2, perch.Y - 8);
+        var power = shelves.Where(s => s != perch)
+            .OrderBy(s => Math.Abs(s.Y - 152) + Math.Abs(s.X + s.Width / 2 - collector)).First();
+        (PowerX, PowerY) = (power.X + power.Width / 2, power.Y - 8);
         if (Open) shelves.AddRange([new(16, 232, 56), new(104, 232, 48), new(184, 232, 56)]);
         else shelves.Add(new(16, 232, 224));
         Shelves = shelves.ToArray();
@@ -53,11 +56,16 @@ sealed class Arena
         return false;
     }
 
-    public bool Vent(int x) => Open && (Math.Abs(x - 88) <= 8 || Math.Abs(x - 168) <= 8);
+    public bool Vent(int x) => Map != null ? Cell(x, 32) != '#' :
+        Open && (Math.Abs(x - 88) <= 8 || Math.Abs(x - 168) <= 8);
 
     // A bubble samples the current only on crossing a cell boundary.
     public Wind Current(int x, int y)
     {
+        if (Map != null) return Cell(x, y) switch
+        {
+            '>' => Wind.Right, '<' => Wind.Left, 'v' => Wind.Down, _ => Wind.Up
+        };
         if (y >= Top + 32 || Vent(x)) return Wind.Up;
         if (x < Collector - 16) return Wind.Right;
         if (x >= Collector + 16) return Wind.Left;
@@ -67,9 +75,9 @@ sealed class Arena
 
 static class Rounds
 {
-    static Spawn Drop(int x, int tier, int delay, int dir, Species kind = Species.Walker) =>
+    static Spawn Drop(int x, int tier, int delay, int dir, Species kind = Species.ZenChan) =>
         new(x, Arena.Ground - tier * 40, delay, dir, kind);
-    const Species H = Species.Hopper, F = Species.Flyer;
+    const Species H = Species.Banebou, F = Species.Monsta;
     // Original rooms. Tiers count up from the floor, and delay is in ticks.
     public static readonly Arena[] All =
     [
