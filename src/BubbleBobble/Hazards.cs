@@ -6,10 +6,18 @@ sealed class EnemyShot(Missile kind, int x, int y, int dx, int dy)
 {
     public readonly Missile Kind = kind;
     public int X = x, Y = y, Age;
+    public int Impact { get; private set; }
 
     public bool Advance(Arena room)
     {
         Age++;
+        if (Kind == Missile.Beam)
+        {
+            if (Impact > 0) return ++Impact <= 30;
+            Y += Game.ArcadeSteps(Age - 1, 15);
+            if (Y > 232) Impact = 1;
+            return true;
+        }
         if (Kind == Missile.Volley)
         {
             // The fan is specified in tenths of a pixel per tick.
@@ -22,7 +30,7 @@ sealed class EnemyShot(Missile kind, int x, int y, int dx, int dy)
             Y += dy;
         }
         if (X is < 16 or > 240 || Y is < 24 or > 232) return false;
-        return Kind is Missile.Beam or Missile.Volley || room.Map == null || room.OpenAt(X, Y);
+        return Kind == Missile.Volley || room.OpenAt(X, Y);
     }
 }
 
@@ -66,13 +74,14 @@ sealed partial class Game
 {
     public readonly List<EnemyShot> Shots = [];
     public readonly List<Baron> Barons = [];
-    int chaseAt;
+    int chaseAt, beamDelay;
 
     void StartHazards()
     {
         Shots.Clear();
         Barons.Clear();
         chaseAt = Room.ChaseAt;
+        beamDelay = 120;
         Boss = Room.Final ? new() : null;
         if (Boss != null)
             foreach (var h in Heroes) h.Powers |= Upgrade.Rapid | Upgrade.Speed | Upgrade.Shoes;
@@ -92,13 +101,23 @@ sealed partial class Game
             chaseAt = Tick + 660;
         }
         foreach (var b in Barons) b.Advance();
+        // The invaders keep moving and fire together. The next volley waits
+        // for the previous beams to finish flashing at the bottom.
+        if (Enemies.Any(e => e.Entry.Kind == Species.Invader && !e.Entering && !e.Captive) &&
+            !Shots.Any(s => s.Kind == Missile.Beam) && --beamDelay <= 0)
+        {
+            foreach (var e in Enemies)
+                if (e.Entry.Kind == Species.Invader && !e.Entering && !e.Captive && e.Y < Arena.Ground)
+                    Shots.Add(new(Missile.Beam, e.X, e.Y + 16, 0, 0));
+            beamDelay = 1;
+        }
         for (int i = Shots.Count - 1; i >= 0; i--)
             if (!Shots[i].Advance(Room)) Shots.RemoveAt(i);
     }
 
     bool Danger(Hero h) =>
         Barons.Any(b => b.Dangerous && Near(h.X, h.Y, b.X, b.Y, 11)) ||
-        Shots.Any(s => Near(h.X, h.Y, s.X, s.Y, 10)) ||
+        Shots.Any(s => s.Impact == 0 && Near(h.X, h.Y, s.X, s.Y, 10)) ||
         Boss is { Dangerous: true } boss && Near(h.X, h.Y, boss.X, boss.Y, 31);
 
     bool Attack(Monster e, Hero? target)
@@ -110,7 +129,6 @@ sealed partial class Game
         {
             bool ready = e.Entry.Kind switch
             {
-                Species.Invader => dy > 0 && Math.Abs(dx) < 36,
                 Species.Drunk => Math.Abs(dy) < 24,
                 Species.Mighta or Species.Hidegons => Math.Abs(dy) < 12 && Math.Abs(dx) < 152,
                 _ => false
@@ -124,7 +142,6 @@ sealed partial class Game
         int speed = e.Furious ? 3 : 2;
         var shot = e.Entry.Kind switch
         {
-            Species.Invader => new EnemyShot(Missile.Beam, e.X, e.Y + 6, 0, speed + 1),
             Species.Drunk => new EnemyShot(Missile.Bottle, e.X, e.Y, (speed + 1) * e.Direction, 0),
             Species.Hidegons => new EnemyShot(Missile.Flame, e.X, e.Y, (speed + 1) * e.Direction, 0),
             _ => new EnemyShot(Missile.Rock, e.X, e.Y, speed * e.Direction, 0)

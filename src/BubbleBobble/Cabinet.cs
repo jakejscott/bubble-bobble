@@ -16,7 +16,7 @@ sealed partial class Game
         Sound?.Invoke(Cue.Start);
     }
 
-    public void Start(int count, bool remix = false)
+    public void Start(int count)
     {
         if (CanJoin && count == 2)
         {
@@ -31,7 +31,6 @@ sealed partial class Game
         // The start keys also work as shortcuts on a keyboard without coin keys.
         Credits = Math.Max(0, Credits - count);
         players = count;
-        if (remix) { Begin(count, campaign: Campaign.Remix); return; }
         Campaign = Campaign.Arcade;
         UiTick = 0;
         Scene = Scene.Select;
@@ -71,7 +70,7 @@ sealed partial class Game
         if (Scene is Scene.Lost or Scene.Won)
         {
             RecordRound = Math.Max(RecordRound, Round + 1);
-            int duration = Scene == Scene.Won && Room.Final ? 1020 : 440;
+            int duration = Scene == Scene.Won ? 1020 : 440;
             if (UiTick >= duration) Title();
         }
     }

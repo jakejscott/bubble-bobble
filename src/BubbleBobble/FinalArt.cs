@@ -13,8 +13,8 @@ sealed partial class Renderer
             switch (shot.Kind)
             {
                 case Missile.Beam:
-                    DrawRectangle(shot.X - 1, shot.Y - 6, 3, 12, Pink);
-                    DrawRectangle(shot.X, shot.Y - 5, 1, 10, White);
+                    if (shot.Impact == 0) Sprite(0xec4 + (shot.Age + 1) / 3 % 2 * 4, shot.X, shot.Y);
+                    else if ((shot.Impact - 1) % 10 < 4) Sprite(0xecc, shot.X, shot.Y);
                     break;
                 case Missile.Flame:
                     Sprite(0x1e4c + frame * 4, shot.X, shot.Y);

@@ -44,45 +44,30 @@ sealed partial class Renderer(Assets assets)
 
     void Board(Arena room, int offset = 0)
     {
-        if (room.Map != null)
+        for (int row = 4; row <= 29; row++)
+        for (int col = 0; col < 32; col++)
         {
-            for (int row = 4; row <= 29; row++)
-            for (int col = 0; col < 32; col++)
+            int code;
+            if (room.Map[row][col] == '#')
+                code = col is < 2 or >= 30 ? room.Tile - 4 + (col & 1) + (row & 1) * 2 : room.Tile;
+            else
             {
-                int code;
-                if (room.Map[row][col] == '#')
-                    code = col is < 2 or >= 30 ? room.Tile - 4 + (col & 1) + (row & 1) * 2 : room.Tile;
-                else
+                // Original shadow tiles join at inside and outside corners.
+                bool left = col > 0 && room.Map[row][col - 1] == '#';
+                bool above = room.Map[row - 1][col] == '#';
+                bool corner = col > 0 && room.Map[row - 1][col - 1] == '#';
+                code = (left, above, corner) switch
                 {
-                    // Original shadow tiles join at inside and outside corners.
-                    bool left = col > 0 && room.Map[row][col - 1] == '#';
-                    bool above = room.Map[row - 1][col] == '#';
-                    bool corner = col > 0 && room.Map[row - 1][col - 1] == '#';
-                    code = (left, above, corner) switch
-                    {
-                        (true, true, _) => 0xf0,
-                        (true, false, false) => 0xf1,
-                        (false, true, true) => 0xf2,
-                        (false, false, true) => 0xf3,
-                        (true, false, true) => 0xf4,
-                        (false, true, false) => 0xf5,
-                        _ => 0
-                    };
-                }
-                if (code != 0) Tiles(code, room.Palette, col * 8, row * 8 + offset, 8);
+                    (true, true, _) => 0xf0,
+                    (true, false, false) => 0xf1,
+                    (false, true, true) => 0xf2,
+                    (false, false, true) => 0xf3,
+                    (true, false, true) => 0xf4,
+                    (false, true, false) => 0xf5,
+                    _ => 0
+                };
             }
-            return;
-        }
-        foreach (var s in room.Shelves)
-        {
-            int y = s.Y + offset;
-            Tiles(room.Tile, room.Palette, s.X, y, s.Width);
-            if (s.Y == 232) Tiles(room.Tile, room.Palette, s.X, 24 + offset, s.Width);
-        }
-        for (int y = 24; y < 240; y += 8)
-        {
-            Tiles(room.Tile, room.Palette, 0, y + offset, 16);
-            Tiles(room.Tile, room.Palette, 240, y + offset, 16);
+            if (code != 0) Tiles(code, room.Palette, col * 8, row * 8 + offset, 8);
         }
     }
 
@@ -92,7 +77,7 @@ sealed partial class Renderer(Assets assets)
         int offset = -game.Scroll;
         Board(previous, offset);
         // Extend the floor and ceiling across the space between playfields.
-        for (int y = Game.Height; y < Game.RoomStride + (game.Room.Map == null ? 24 : 32); y += 8)
+        for (int y = Game.Height; y < Game.RoomStride + 32; y += 8)
         {
             var room = y < Game.RoomStride ? previous : game.Room;
             Tiles(room.Tile, room.Palette, 0, y + offset, Game.Width);

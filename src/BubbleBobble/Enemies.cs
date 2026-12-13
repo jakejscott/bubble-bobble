@@ -63,7 +63,7 @@ sealed partial class Game
         }
 
         int speed = Math.Min(40, Room.Speed + (e.Furious ? 6 : 0) + (e.Entry.Kind == Species.Pulpul ? 5 : 0));
-        int steps = Steps(e.Phase, speed);
+        int steps = ArcadeSteps(e.Phase, speed);
         e.Phase = (e.Phase + 1) % 10;
         if (e.Entry.Kind is Species.Monsta or Species.Pulpul)
         {
@@ -125,11 +125,11 @@ sealed partial class Game
         if (Room.Blocked(e.X, e.Y, e.Direction))
         {
             e.Direction *= -1;
-            if (Room.Map != null && e.Y > Arena.Top && Room.Blocked(e.X, e.Y, e.Direction))
+            if (e.Y > Arena.Top && Room.Blocked(e.X, e.Y, e.Direction))
                 (e.Motion, e.Progress) = (Motion.Climbing, 0);
             return;
         }
-        if (e.Entry.Kind == Species.Banebou && Room.Map != null)
+        if (e.Entry.Kind == Species.Banebou)
         {
             e.Motion = Motion.Leaping;
             e.Progress = 0;
@@ -149,9 +149,9 @@ sealed partial class Game
                 return;
             }
             bool above = dy <= -32;
-            bool seek = e.SeekLedge || e.Furious || e.Entry.Kind == Species.Banebou;
+            bool seek = e.SeekLedge || e.Furious;
             if (above && (seek || Math.Abs(dx) < 32) &&
-                (Room.Supported(e.X, e.Y - 40, 0) || Room.Map != null &&
+                (Room.Supported(e.X, e.Y - 40, 0) ||
                  Room.Shelves.Any(s => s.Supports(e.X, 0) && e.Y - (s.Y - 8) is > 0 and <= 40)))
             {
                 e.Motion = Motion.Climbing;
@@ -160,8 +160,8 @@ sealed partial class Game
             }
         }
 
-        if (target != null && Math.Abs(dy) < 32 && Math.Abs(dx) >= 16 &&
-            (e.Furious || (!e.SeekLedge && e.Y != Arena.Ground)) && !Room.Blocked(e.X, e.Y, Math.Sign(dx)))
+        if (target != null && e.Entry.Kind != Species.Invader && Math.Abs(dy) < 32 && Math.Abs(dx) >= 16 &&
+            (e.Furious || (!e.SeekLedge && e.Y != Arena.Ground)) && Room.ClearPath(e.X, target.X, e.Y))
             e.Direction = Math.Sign(dx);
         e.X += e.Direction;
         e.AdvanceRoute();
@@ -202,39 +202,18 @@ sealed partial class Game
         int before = e.Y;
         int scale = e.Entry.Kind == Species.Banebou ? 2 : 1;
         e.Y = Math.Max(Arena.Top, e.Y + scale * (from.Height - to.Height));
-        if (Room.Map != null && e.Y > before && Land(e.X, before, ref e.Y)) e.Motion = Motion.Walking;
+        if (e.Y > before && Land(e.X, before, ref e.Y)) e.Motion = Motion.Walking;
         if (e.Progress == 66) e.Motion = Motion.Falling;
     }
 
     void Fly(Monster e)
     {
         int x = e.X + e.Direction, y = e.Y + e.FlightY;
-        if (Room.Map != null)
-        {
-            if (Room.Blocked(e.X, e.Y, e.Direction)) e.Direction *= -1;
-            else e.X = x;
-            int edge = e.Y + e.FlightY * 8;
-            if (!Room.OpenAt(e.X, edge) || !Room.OpenAt(e.X - 6, edge) || !Room.OpenAt(e.X + 6, edge))
-                e.FlightY *= -1;
-            else e.Y = y < Arena.Top - 16 ? Height : y > Height ? Arena.Top - 16 : y;
-            return;
-        }
-        bool side = x is < Arena.Left or > Arena.Right;
-        bool shaft = y < Arena.Top || y > Arena.Ground;
-        bool vertical = (y < Arena.Top && e.FlightY < 0 || y > Arena.Ground && e.FlightY > 0) && !Room.Vent(e.X);
-        if (shaft && Room.Vent(e.X) && !Room.Vent(x)) side = true;
-        foreach (var shelf in Room.Shelves)
-        {
-            if (e.Y + 8 > shelf.Y && e.Y - 8 < shelf.Y + 8 && !shelf.Supports(e.X) && shelf.Supports(x))
-                side = true;
-            if ((shelf.Supports(e.X) || shelf.Supports(x)) &&
-                (e.FlightY > 0 ? e.Y + 8 == shelf.Y : e.Y - 8 == shelf.Y + 8))
-                vertical = true;
-        }
-        if (side) e.Direction *= -1;
-        if (vertical) e.FlightY *= -1;
-        if (side || vertical) return;
-        e.X = x;
-        e.Y = y < Arena.Top - 16 ? Height : y > Height ? Arena.Top - 16 : y;
+        if (Room.Blocked(e.X, e.Y, e.Direction)) e.Direction *= -1;
+        else e.X = x;
+        int edge = e.Y + e.FlightY * 8;
+        if (!Room.OpenAt(e.X, edge) || !Room.OpenAt(e.X - 6, edge) || !Room.OpenAt(e.X + 6, edge))
+            e.FlightY *= -1;
+        else e.Y = y < Arena.Top - 16 ? Height : y > Height ? Arena.Top - 16 : y;
     }
 }

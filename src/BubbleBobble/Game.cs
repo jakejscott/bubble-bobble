@@ -9,6 +9,7 @@ sealed class Hero(int id)
     public readonly int Id = id;
     public int Score, Lives = 3, LivesEarned;
     public int X, Y, Facing, Air, Falling, Shield, Down, Stun, Cooldown, Spit;
+    public int LaunchDirection, Steering;
     public bool Moving, Held, Latched, Thunder;
     public Upgrade Powers;
     public bool Active => Lives > 0 && Down == 0;
@@ -21,7 +22,7 @@ sealed class Hero(int id)
         Facing = Id == 0 ? 1 : -1;
         Y = Arena.Ground;
         Shield = shield;
-        Air = Falling = Down = Cooldown = Spit = Stun = 0;
+        Air = LaunchDirection = Steering = Falling = Down = Cooldown = Spit = Stun = 0;
         Moving = Held = Latched = false;
     }
 }
@@ -36,7 +37,7 @@ sealed partial class Game
     public int Warning { get; private set; }
     public int Best { get; private set; }
     public Campaign Campaign { get; private set; }
-    public Arena[] Rooms { get; private set; } = Rounds.All;
+    public Arena[] Rooms => Campaign == Campaign.Super ? ArcadeRounds.Super : ArcadeRounds.Normal;
     public Arena Room => Rooms[Round];
     public Hero[] Heroes { get; private set; } = [];
     public readonly List<Monster> Enemies = [];
@@ -47,12 +48,6 @@ sealed partial class Game
     {
         UiTick = 0;
         Campaign = campaign;
-        Rooms = campaign switch
-        {
-            Campaign.Arcade => ArcadeRounds.Normal,
-            Campaign.Super => ArcadeRounds.Super,
-            _ => Rounds.All
-        };
         Heroes = players == 2 ? [new(0), new(1)] : [new(0)];
         progress = new();
         Load(round);
@@ -163,6 +158,34 @@ sealed partial class Game
     };
     public static int Steps(int phase, int speed) =>
         (phase + 1) * speed / 10 - phase * speed / 10;
+
+    // The speed table at $11CE repeats at most every ten frames. Each set
+    // bit adds one pixel to the whole-number part, low bit first.
+    public static int ArcadeSteps(int phase, int speed)
+    {
+        ReadOnlySpan<int> extra =
+        [
+            0, 0x001, 0x021, 0x049, 0x0a5, 0x155, 0x2b5, 0x2db, 0x1ef, 0x1ff,
+            0, 0x200, 0x210, 0x111, 0x252, 0x2aa, 0x2b5, 0x0ef, 0x3de, 0x1ff,
+            0, 0x001, 0x210, 0x111, 0x252, 0x2aa, 0x2b5, 0x0ef, 0x3de, 0x3df
+        ];
+        int index = speed < 30 ? speed : 20 + speed % 10;
+        return speed / 10 + ((extra[index] >> (phase % 10)) & 1);
+    }
+
+    // $4B0F advances horizontal momentum on the marked jump substeps.
+    static bool JumpMoves(int step)
+    {
+        ReadOnlySpan<byte> move =
+        [
+            0, 0, 1, 0, 1, 0, 0, 0, 1, 1, 0, 1, 1, 0, 1, 1,
+            0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 1,
+            0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0,
+            1, 1, 0, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0
+        ];
+        return move[step] != 0;
+    }
+
     static bool Near(int x, int y, int u, int v, int threshold) =>
         Math.Abs(x - u) < threshold && Math.Abs(y - v) < threshold;
 
@@ -170,6 +193,7 @@ sealed partial class Game
     {
         progress.Jumps++;
         h.Air = 1;
+        h.LaunchDirection = h.Moving ? h.Facing : 0;
         h.Falling = 0;
         Sound?.Invoke(Cue.Jump);
     }
@@ -184,15 +208,33 @@ sealed partial class Game
         if (h.Moving) h.Facing = keys.Move;
         if (keys.Jump && !h.Held && h.Air == 0 && Room.Supported(h.X, h.Y)) Leap(h);
         h.Held = keys.Jump;
-        int steps = h.Powered(Upgrade.Shoes) ? (Tick % 10 == 0 ? 1 : 2) : Steps(Tick - 1, 12);
+        int steps = ArcadeSteps(Tick - 1, h.Powered(Upgrade.Shoes) ? 19 : 12);
+        if ((h.Air != 0 || h.Falling != 0) && ++h.Steering == 3)
+        {
+            h.Steering = 0;
+            if (keys.Move != 0 && Room.CanSteer(h.X, h.Y, keys.Move)) h.X += keys.Move;
+        }
         for (int i = 0; i < steps; i++)
         {
-            int nextX = Room.Blocked(h.X, h.Y, keys.Move) ? h.X : h.X + keys.Move;
-            // Each successful pixel of movement adds the current speed step count.
-            if (h.X != nextX) progress.Distance += steps;
-            h.X = nextX;
-            if (h.Air == 0 && Room.Supported(h.X, h.Y)) continue;
-            int dy = h.Air != 0 ? JumpDelta(h.Air++ - 1) : Math.Min(3, 1 + h.Falling++ / 10);
+            if (h.Air != 0)
+            {
+                int dir = h.LaunchDirection;
+                if (dir != 0 && !Room.CanJumpAcross(h.X, h.Y, dir, JumpDelta(h.Air - 1) > 0))
+                    h.LaunchDirection = 0;
+                if (JumpMoves(h.Air - 1)) h.X += h.LaunchDirection;
+            }
+            else if (h.Falling == 0 && keys.Move != 0 && Room.OpenAt(h.X + keys.Move * 8, h.Y))
+            {
+                h.X += keys.Move;
+                progress.Distance += steps;
+            }
+            if (h.Air == 0 && Room.Supported(h.X, h.Y))
+            {
+                h.Falling = 0;
+                continue;
+            }
+            if (h.Air == 0) h.Falling++;
+            int dy = h.Air != 0 ? JumpDelta(h.Air++ - 1) : 1;
             if (h.Air > 61) h.Air = 0;
             int before = h.Y;
             h.Y += dy;
@@ -200,7 +242,7 @@ sealed partial class Game
             if (dy >= 0 && Contact(h, before, true)) break;
             if (dy < 0) Contact(h, before, false);
             if (dy > 0 && Land(h.X, before, ref h.Y)) h.Air = h.Falling = 0;
-            if (h.Y > Height + 8) { h.Y = Arena.Top; h.Falling = h.Air = 0; }
+            if (h.Y >= 256) { h.Y -= 256; h.Air = 0; }
         }
         if (h.Cooldown > 0) h.Cooldown--;
         else if (!keys.Fire) h.Latched = false;

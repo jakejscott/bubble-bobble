@@ -8,6 +8,8 @@ sealed class Orb(int x, int y, int direction, Element kind = Element.Plain)
     public int Range = direction == 0 ? 0 : 66, Speed = 3;
     public int Time = 540, Age;
     public Wind Flow = Wind.Up;
+    public int DriftTick, PushX, PushY;
+    public Wind LastMove = Wind.Up;
     public int Player;
     public readonly Element Kind = kind;
     public Monster? Prisoner;
@@ -26,7 +28,7 @@ sealed partial class Game
     {
         h.Latched = true;
         h.Cooldown = h.Powered(Upgrade.Rapid) ? 5 : 20;
-        if (Orbs.Count >= Limit) return;
+        if (Orbs.Count >= (Room.Final ? 18 : Limit)) return;
         progress.Shots++;
         h.Spit = 12;
         var shot = new Orb(h.X & ~1, h.Y, h.Facing, h.Thunder ? Element.Lightning : Element.Plain) { Player = h.Id };
@@ -42,12 +44,10 @@ sealed partial class Game
 
     void BubbleTick()
     {
-        if (Room.Map != null && !Room.Final && Clear == 0 && Tick % 128 == 60 && Orbs.Count < 16)
+        if (!Room.Final && Clear == 0 && Tick % 128 == 60 && Orbs.Count < 16)
             VentBubble();
-        if (Room.Special != Element.Plain && Tick % 330 == 150 && Clear == 0 &&
-            Orbs.Count < Limit && Orbs.Count(b => b.Kind != Element.Plain) < 3)
-            Orbs.Add(new(Tick % 660 < 330 ? 88 : 168, Arena.Ground, 0, Room.Special));
 
+        SeparateBubbles();
         foreach (var b in Orbs.ToArray())
         {
             b.Age++;
@@ -64,6 +64,7 @@ sealed partial class Game
                         b.X += b.Direction;
                         b.Range--;
                     }
+                    if (!b.Flying) b.Flow = Room.Current(b.X, b.Y);
                     continue;
                 }
                 hit.Captive = true;
@@ -85,7 +86,6 @@ sealed partial class Game
             }
             Drift(b);
         }
-        SeparateBubbles();
         // A group pop can consume other slots before they get their turn.
         foreach (var b in Orbs.ToArray())
         {
@@ -124,7 +124,7 @@ sealed partial class Game
 
     void Drift(Orb b)
     {
-        int steps = Steps(b.Age + 2, Room.FlowSpeed);
+        int steps = ArcadeSteps(b.DriftTick++, Room.FlowSpeed);
         for (int i = 0; i < steps; i++)
         {
             bool sideways = b.Flow is Wind.Left or Wind.Right;
@@ -133,38 +133,53 @@ sealed partial class Game
                 Wind next = Room.Current(b.X, b.Y);
                 if (next != b.Flow) { b.Flow = next; continue; }
             }
-            if (sideways)
-            {
-                b.X = Math.Clamp(b.X + (b.Flow == Wind.Right ? 1 : -1), Arena.Left, Arena.Right);
-                if (Room.Map == null && b.Y > Arena.Top + 12) b.Y--;
-            }
-            else b.Y += b.Flow == Wind.Up ? -1 : 1;
+            if (sideways) b.X = Math.Clamp(b.X + (b.Flow == Wind.Right ? 1 : -1), Arena.Left, Arena.Right);
+            else b.Y += b.Flow == Wind.Down ? 1 : -1;
+            // Solid and up have distinct codes but share a movement handler.
+            // Entering and leaving a platform each cost one flow step.
+            b.LastMove = b.Flow == Wind.Solid ? Wind.Up : b.Flow;
             if (b.Y < Arena.Top - 6 && Room.Vent(b.X)) b.Y = Arena.Ground;
             if (b.Y > 232) b.Y = Room.OpenAt(b.X, 232) ? Arena.Top : Arena.Ground;
             if (!Room.Vent(b.X)) b.Y = Math.Max(Arena.Top, b.Y);
         }
+        if (b.PushY != 0)
+        {
+            int y = b.Y + b.PushY;
+            int edge = y + 8 * Math.Sign(b.PushY);
+            if (Room.OpenAt(b.X, edge) && (edge >= 40 || Room.Vent(b.X))) b.Y = y;
+        }
+        if (b.PushX != 0)
+        {
+            int x = b.X + b.PushX;
+            int edge = x + 8 * Math.Sign(b.PushX);
+            if (Room.OpenAt(edge, b.Y) && Room.OpenAt(edge, b.Y - 8)) b.X = x;
+        }
+        b.PushX = b.PushY = 0;
     }
 
     void SeparateBubbles()
     {
-        for (int i = 0; i < Orbs.Count; i++)
+        // Sub CPU $0772 scans the other slots before the main CPU moves
+        // them. Its direction dispatch differs from the airflow table.
+        foreach (var a in Orbs)
         {
-            var a = Orbs[i];
             if (a.Flying) continue;
-            for (int j = i + 1; j < Orbs.Count; j++)
+            foreach (var b in Orbs)
             {
-                var b = Orbs[j];
-                if (b.Flying || !Near(a.X, a.Y, b.X, b.Y, 13)) continue;
-                // Push the leading bubble up until the column reaches the collector.
-                var (upper, lower) = a.Y <= b.Y ? (a, b) : (b, a);
-                if (upper.Y > Arena.Top + 24 && upper.Y != lower.Y)
+                if (a == b || b.Flying) continue;
+                int dx = b.X - a.X, dy = b.Y - a.Y;
+                switch (a.LastMove)
                 {
-                    upper.Y--;
-                    continue;
+                    case Wind.Up or Wind.Right when Math.Abs(dx) < 13 && dy is > -13 and <= 0:
+                        b.PushY--;
+                        break;
+                    case Wind.Down when Math.Abs(dy) < 13 && dx is >= 0 and < 13:
+                        b.PushX++;
+                        break;
+                    case Wind.Left when Math.Abs(dy) < 13 && dx is >= -13 and < 0:
+                        b.PushX--;
+                        break;
                 }
-                var (left, right) = a.X <= b.X ? (a, b) : (b, a);
-                if (left.X > Arena.Left) left.X--;
-                if (right.X < Arena.Right) right.X++;
             }
         }
     }

@@ -23,7 +23,7 @@ sealed partial class Renderer
         }
         if (game.Scene is Scene.Won or Scene.Lost)
         {
-            if (game.Scene == Scene.Won && game.Room.Final) EndingScreen(game);
+            if (game.Scene == Scene.Won) EndingScreen(game);
             else Results(game);
             return;
         }

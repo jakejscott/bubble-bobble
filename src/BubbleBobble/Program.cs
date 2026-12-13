@@ -8,7 +8,7 @@ namespace BubbleBobble;
 static class Program
 {
     [STAThread]
-    static void Main(string[] args)
+    static void Main()
     {
         SetConfigFlags(ConfigFlags.ResizableWindow);
         InitWindow(Game.Width * 3, Renderer.VisibleHeight * 3, "BubbleBobble");
@@ -22,7 +22,7 @@ static class Program
             game.Sound += assets.Play;
             var renderer = new Renderer(assets);
             var canvas = LoadRenderTexture(Game.Width, Game.Height);
-            try { Loop(game, renderer, assets, canvas, args.Contains("--remix")); }
+            try { Loop(game, renderer, assets, canvas); }
             finally { UnloadRenderTexture(canvas); }
         }
         finally { CloseWindow(); }
@@ -37,7 +37,7 @@ static class Program
         return new((right ? 1 : 0) - (left ? 1 : 0), jump, fire);
     }
 
-    static void Loop(Game g, Renderer renderer, Assets assets, RenderTexture2D canvas, bool remix)
+    static void Loop(Game g, Renderer renderer, Assets assets, RenderTexture2D canvas)
     {
         double due = 0;
         Input p1 = default, p2 = default;
@@ -59,8 +59,8 @@ static class Program
             }
             else if (g.Scene == Scene.Title)
             {
-                if (IsKeyPressed(Two) || clicked && mouse.X >= 128) g.Start(2, remix);
-                else if (IsKeyPressed(One) || ok || clicked) g.Start(1, remix);
+                if (IsKeyPressed(Two) || clicked && mouse.X >= 128) g.Start(2);
+                else if (IsKeyPressed(One) || ok || clicked) g.Start(1);
             }
             else if (g.Scene == Scene.Select)
             {
