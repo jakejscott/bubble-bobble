@@ -39,18 +39,11 @@ sealed partial class Renderer
         for (int i = 0; i < 2; i++)
             if (boss.Potions[i]) Sprite(0xd78, SuperDrunk.PotionX(i), 104, 9);
 
-        if (boss.Intro > 0)
+        if (boss.Trapped > 0)
         {
-            Caption("Take a potion for lightning", 156, Gold);
-            Caption("Pop bubbles facing away", 167, White);
-        }
-        else if (boss.Trapped > 0)
-        {
-            DrawCircle(boss.X, boss.Y, 42, Ink(0x339aff, 90));
+            DrawCircle(boss.X, boss.Y, 42, new Color(51, 154, 255, 90));
             DrawCircleLines(boss.X, boss.Y, 42, White);
             DrawCircleLines(boss.X, boss.Y, 41, Aqua);
-            Star(boss.X - 26, boss.Y - 29, White);
-            Caption("POP THE BUBBLE   " + (boss.Trapped + 59) / 60, 43, Gold);
         }
 
         int start = (boss.DY > 0 ? 0x2080 : 0x2000) + game.Tick / 5 % 2 * 64;
@@ -70,59 +63,5 @@ sealed partial class Renderer
         Sprite(0x1b08, x + 8, y - 8, 6);
         Sprite(0x1b84, x - 8, y + 8, 6);
         Sprite(0x1b88, x + 8, y + 8, 6);
-    }
-
-    int? endingStart;
-
-    void EndingScreen(Game game, int clock)
-    {
-        endingStart ??= clock;
-        int age = clock - endingStart.Value;
-        Sky(clock, true);
-        bool solo = game.Outcome == Ending.Solo;
-        bool reunion = game.Outcome == Ending.Reunion;
-        int bob = (int)(3 * Math.Sin(clock / 10f));
-        Center("ROUND 100 CLEAR", 18, Aqua);
-        Center(solo ? "ONE MORE" : reunion ? "REUNITED" : "TOGETHER", 38, Gold, 2);
-        int id = game.Heroes.First(h => h.Lives > 0).Id;
-        if (solo)
-        {
-            Sprite(0xa44, 128, 86 + bob, id == 0 ? 7 : 8, true, 2);
-            Captive(76, 80 - bob);
-            Captive(180, 80 + bob);
-        }
-        else
-        {
-            int walk = Math.Min(34, age / 2);
-            Sprite(0xa44, 52 + walk, 86 + bob, 7, true, 2);
-            Sprite(0xa44, 204 - walk, 86 - bob, 8, false, 2);
-            if (age < 68)
-            {
-                Captive(112, 80 + bob);
-                Captive(144, 80 - bob);
-            }
-            else
-            {
-                Sprite(0x1bc4, 113, 94, 6, true);
-                Sprite(0x1bc4, 143, 94, 6);
-                Sprite(0x1ea4, 128, 69 + bob, 7);
-            }
-        }
-        if (reunion && age >= 80)
-        {
-            int arrive = Math.Min(45, age - 80);
-            Sprite(0xa44, arrive, 78, 7, true, 3);
-            Sprite(0xa44, 256 - arrive, 78, 8, false, 3);
-        }
-        for (int i = 0; i < 16; i++)
-            Star(13 + 15 * i, 61 + (i * 17 + clock / 4) % 42, i % 2 == 0 ? Pink : Gold);
-        Tiles(0x204, 21, 0, 105, 256);
-        Caption(solo ? "The curse still holds." : reunion ? "The spell is broken." : "The girls are safe!", 124, White);
-        Caption(solo ? "Finish with both players." : reunion ? "Your family is together again." :
-            "Try Super mode together.", 137, Green);
-        foreach (var h in game.Heroes)
-            Center($"P{h.Id + 1}  {h.Score:0000000}", 153 + h.Id * 13, h.Id == 0 ? Green : Aqua);
-        Button(Replay, "PLAY AGAIN", true);
-        Caption("ESC   Title screen", 209, Aqua);
     }
 }

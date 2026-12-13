@@ -1,9 +1,9 @@
 namespace BubbleBobble;
 
-enum Scene { Title, Playing, Paused, Lost, Won }
+enum Scene { Title, Select, Story, Playing, Paused, Lost, Won }
 enum Cue { Jump, Blow, Pop, Hurt, Clear, Collect, Bonus, Start, Fruit, Upgrade, Life, Chain, Hurry, Baron, Volley }
 readonly record struct Input(int Move, bool Jump, bool Fire);
-readonly record struct Floater(int X, int Y, int Start, string Label);
+readonly record struct Floater(int X, int Y, int Start, int Player, int Value, bool Large = false);
 sealed class Hero(int id)
 {
     public readonly int Id = id;
@@ -45,6 +45,7 @@ sealed partial class Game
 
     public void Begin(int players, int round = 0, Campaign campaign = Campaign.Arcade)
     {
+        UiTick = 0;
         Campaign = campaign;
         Rooms = campaign switch
         {
@@ -76,7 +77,7 @@ sealed partial class Game
         Notes.Clear();
     }
 
-    public void Title() => Scene = Scene.Title;
+    public void Title() { Scene = Scene.Title; UiTick = 0; }
     public void Pause()
     {
         if (Scene == Scene.Paused) Scene = Scene.Playing;
@@ -89,7 +90,7 @@ sealed partial class Game
         if (Descending) { StepDescent(); return; }
         if (Warning > 0) { Warning--; return; }
         Tick++;
-        Notes.RemoveAll(p => Tick - p.Start > 52);
+        Notes.RemoveAll(p => Tick - p.Start > (p.Large ? 100 : 52));
         Bursts.RemoveAll(p => Tick - p.Start >= PopDuration);
         if (Tick == Room.HurryAt && Clear == 0)
         {

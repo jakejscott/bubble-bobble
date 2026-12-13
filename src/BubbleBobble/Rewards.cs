@@ -36,7 +36,6 @@ sealed partial class Game
         {
             h.LivesEarned++;
             h.Lives++;
-            Notes.Add(new(h.X, h.Y - 28, Tick, "1UP"));
             Sound?.Invoke(Cue.Life);
         }
     }
@@ -97,11 +96,10 @@ sealed partial class Game
                 var prize = item.Prize;
                 Award(h, prize.Points);
                 h.Powers |= prize.Power;
-                string label = prize.Power == Upgrade.None ? $"+{prize.Points}" : prize.Power.ToString().ToUpperInvariant();
                 int y = item.Y;
                 while (Notes.Any(n => Tick - n.Start < 30 && Near(n.X, n.Y, item.X, y, 12)))
                     y -= 12;
-                Notes.Add(new(item.X, y, Tick, label));
+                Notes.Add(new(item.X, y, Tick, h.Id, prize.Points));
                 Sound?.Invoke(item.Sound);
                 Drops.RemoveAt(i);
                 continue;

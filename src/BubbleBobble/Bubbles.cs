@@ -223,7 +223,7 @@ sealed partial class Game
         {
             int points = GroupBonus(enemies);
             Award(h, points);
-            Notes.Add(new(h.X, h.Y - 12, Tick, $"{enemies}x +{points}"));
+            Notes.Add(new(h.X, h.Y - 12, Tick, h.Id, points, true));
         }
         Sound?.Invoke(enemies switch { >= 5 => Cue.Chain, >= 2 => Cue.Bonus, _ => Cue.Pop });
     }

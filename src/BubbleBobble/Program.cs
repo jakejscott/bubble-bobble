@@ -8,12 +8,12 @@ namespace BubbleBobble;
 static class Program
 {
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         SetConfigFlags(ConfigFlags.ResizableWindow);
-        InitWindow(Game.Width * 3, Game.Height * 3, "BubbleBobble");
+        InitWindow(Game.Width * 3, Renderer.VisibleHeight * 3, "BubbleBobble");
         SetExitKey(Null);
-        SetWindowMinSize(Game.Width, Game.Height);
+        SetWindowMinSize(Game.Width, Renderer.VisibleHeight);
         SetTargetFPS(120);
         try
         {
@@ -22,7 +22,7 @@ static class Program
             game.Sound += assets.Play;
             var renderer = new Renderer(assets);
             var canvas = LoadRenderTexture(Game.Width, Game.Height);
-            try { Loop(game, renderer, assets, canvas); }
+            try { Loop(game, renderer, assets, canvas, args.Contains("--remix")); }
             finally { UnloadRenderTexture(canvas); }
         }
         finally { CloseWindow(); }
@@ -37,22 +37,20 @@ static class Program
         return new((right ? 1 : 0) - (left ? 1 : 0), jump, fire);
     }
 
-    static void Loop(Game g, Renderer renderer, Assets assets, RenderTexture2D canvas)
+    static void Loop(Game g, Renderer renderer, Assets assets, RenderTexture2D canvas, bool remix)
     {
-        int selected = 0;
-        Campaign campaign = Campaign.Arcade;
         double due = 0;
         Input p1 = default, p2 = default;
         while (!WindowShouldClose())
         {
             int w = GetScreenWidth(), h = GetScreenHeight();
-            int scale = Math.Max(1, Math.Min(w / Game.Width, h / Game.Height));
-            var view = new Rectangle((w - Game.Width * scale) / 2, (h - Game.Height * scale) / 2, Game.Width * scale, Game.Height * scale);
+            int scale = Math.Max(1, Math.Min(w / Game.Width, h / Renderer.VisibleHeight));
+            var view = new Rectangle((w - Game.Width * scale) / 2, (h - Renderer.VisibleHeight * scale) / 2, Game.Width * scale, Renderer.VisibleHeight * scale);
             var mouse = (GetMousePosition() - new Vector2(view.X, view.Y)) / scale;
-            bool clicked = IsMouseButtonPressed(MouseButton.Left);
-            var play = g.Scene == Scene.Won && g.Room.Final ? Renderer.Replay : Renderer.Play;
-            bool ok = IsKeyPressed(Enter) || clicked && CheckCollisionPointRec(mouse, play);
+            bool clicked = IsMouseButtonPressed(MouseButton.Left) && CheckCollisionPointRec(GetMousePosition(), view);
+            bool ok = IsKeyPressed(Enter) || IsKeyPressed(Space);
             if (IsKeyPressed(M)) assets.Toggle();
+            if (IsKeyPressed(Five) || IsKeyPressed(Six)) g.Coin();
             if (IsKeyPressed(Escape))
             {
                 if (g.Scene == Scene.Title) break;
@@ -61,28 +59,26 @@ static class Program
             }
             else if (g.Scene == Scene.Title)
             {
-                if (IsKeyPressed(Left) || IsKeyPressed(Right) || clicked && CheckCollisionPointRec(mouse, Renderer.Mode))
-                {
-                    bool back = IsKeyPressed(Left) || clicked && mouse.X < 128;
-                    campaign = (Campaign)(((int)campaign + (back ? 2 : 1)) % 3);
-                }
-                if (IsKeyPressed(Up) || IsKeyPressed(Down)) selected ^= 1;
-                if (GetMouseDelta() != Vector2.Zero || clicked)
-                {
-                    if (CheckCollisionPointRec(mouse, Renderer.Play)) selected = 0;
-                    if (CheckCollisionPointRec(mouse, Renderer.Coop)) selected = 1;
-                }
-                if (ok || clicked && CheckCollisionPointRec(mouse, Renderer.Coop)) g.Begin(selected + 1, campaign: campaign);
+                if (IsKeyPressed(Two) || clicked && mouse.X >= 128) g.Start(2, remix);
+                else if (IsKeyPressed(One) || ok || clicked) g.Start(1, remix);
             }
-            else if (IsKeyPressed(P) || ok && g.Scene == Scene.Paused) g.Pause();
-            else if (ok && g.Scene is Scene.Lost or Scene.Won) g.Begin(g.Heroes.Length, campaign: campaign);
+            else if (g.Scene == Scene.Select)
+            {
+                if (IsKeyPressed(Left) || IsKeyPressed(A)) g.SelectMode(false);
+                if (IsKeyPressed(Right) || IsKeyPressed(D)) g.SelectMode(true);
+                if (clicked && mouse.Y is >= 96 and < 128) g.SelectMode(mouse.X >= 128);
+                if (ok || clicked || IsKeyPressed(Up) || IsKeyPressed(F)) g.Confirm();
+            }
+            else if (IsKeyPressed(P)) g.Pause();
+            else if (g.CanJoin && IsKeyPressed(Two)) g.Start(2);
+            else if (g.Scene != Scene.Playing && (ok || clicked)) g.Confirm();
 
+            due += Math.Min(GetFrameTime(), 0.1f) * 60;
             if (g.Scene == Scene.Playing)
             {
                 // Keep short taps across display frames that fall between ticks.
                 p1 = Merge(p1, Read(false, g.Heroes.Length == 1));
                 p2 = Merge(p2, Read(true, false));
-                due += Math.Min(GetFrameTime(), 0.1f) * 60;
                 while (due >= 1)
                 {
                     g.Step(p1, p2);
@@ -92,10 +88,14 @@ static class Program
                 }
                 if (g.Scene != Scene.Playing) due = 0;
             }
-            else { due = 0; p1 = p2 = default; }
+            else
+            {
+                p1 = p2 = default;
+                while (due >= 1) { g.AdvanceScreen(); due--; }
+            }
             assets.Update();
             BeginTextureMode(canvas);
-                renderer.Draw(g, (int)(GetTime() * 60), selected, campaign);
+                renderer.Draw(g);
             EndTextureMode();
             BeginDrawing();
             ClearBackground(Color.Black);

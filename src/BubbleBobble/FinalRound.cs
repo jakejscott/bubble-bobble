@@ -31,7 +31,7 @@ sealed partial class Game
             {
                 Award(winner, 100000);
                 Bursts.Add(new(boss.X, boss.Y, Tick, false));
-                Notes.Add(new(boss.X, boss.Y, Tick, "+100000"));
+                Notes.Add(new(boss.X, boss.Y, Tick, winner.Id, 100000, true));
                 Boss = null;
                 Sound?.Invoke(Cue.Chain);
             }

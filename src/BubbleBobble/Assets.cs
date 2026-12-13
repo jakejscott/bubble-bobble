@@ -18,9 +18,10 @@ sealed class Assets : IDisposable
         return art;
     }
 
-    public readonly Texture2D Letters = LoadTexture(FileAt("assets/fonts/letters.png"));
-    public readonly Font Small = LoadFontEx(FileAt("assets/fonts/PixelOperator8.ttf"), 8, null!, 0);
-    public readonly Shader Screen = LoadShader(null!, FileAt("assets/shaders/arcade.glsl"));
+    public readonly Texture2D Logo = LoadTexture(FileAt("assets/ui/title.png"));
+    public readonly Texture2D Modes = LoadTexture(FileAt("assets/ui/select.png"));
+    public readonly Texture2D Story = LoadTexture(FileAt("assets/ui/story.png"));
+    public readonly Texture2D Record = LoadTexture(FileAt("assets/ui/record.png"));
     readonly Dictionary<Cue, Sound> sounds = [];
     readonly Music opening, theme;
     bool playingOpening;
@@ -30,7 +31,8 @@ sealed class Assets : IDisposable
     public Assets(bool muted = false)
     {
         Muted = muted;
-        if (Letters.Width == 0) throw new FileNotFoundException("Missing or invalid assets/fonts/letters.png. Restore the file and rebuild.");
+        if (Logo.Width != 176 || Modes.Width != 192 || Story.Width != 256 || Record.Width != 256)
+            throw new InvalidDataException("Missing or invalid arcade interface artwork.");
         InitAudioDevice();
         ready = IsAudioDeviceReady();
         if (!ready) return;
@@ -81,9 +83,10 @@ sealed class Assets : IDisposable
     public void Dispose()
     {
         foreach (var texture in textures.Values) UnloadTexture(texture);
-        UnloadTexture(Letters);
-        UnloadFont(Small);
-        UnloadShader(Screen);
+        UnloadTexture(Logo);
+        UnloadTexture(Modes);
+        UnloadTexture(Story);
+        UnloadTexture(Record);
         if (!ready) return;
         foreach (var sound in sounds.Values) UnloadSound(sound);
         UnloadMusicStream(opening);
