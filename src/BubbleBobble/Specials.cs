@@ -10,6 +10,7 @@ sealed partial class Game
     public bool Frozen => ClockUsed && Tick - clockAt < 600;
     public int EnemyTick => ClockUsed ? Tick - Math.Min(600, Tick - clockAt) : Tick;
     public int BombAge { get; private set; } = -1;
+    int letterBonus;
 
     int warpTarget, warpAge;
     public bool Warping => warpTarget > Round;
@@ -21,13 +22,14 @@ sealed partial class Game
 
     void ResetSpecials()
     {
-        clockAt = BombAge = -1;
+        clockAt = BombAge = letterBonus = -1;
         warpTarget = warpAge = 0;
     }
 
     void TakeUpgrade(Hero hero, Prize prize)
     {
         progress.Collect(prize);
+        if (prize.LetterBonus >= 0) letterBonus = prize.LetterBonus;
         hero.Powers |= prize.Power;
         switch (prize.Effect)
         {

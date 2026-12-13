@@ -12,6 +12,8 @@ sealed class Orb(int x, int y, int direction, Element kind = Element.Plain)
     public Wind LastMove = Wind.Up;
     public int Player;
     public readonly Element Kind = kind;
+    public int Letter = -1;
+    public bool Plain => Letter < 0 && Kind == Element.Plain;
     public Monster? Prisoner;
     public bool Flying => Range > 0;
     public bool Flashes => Time <= 240 && Prisoner != null;
@@ -75,7 +77,7 @@ sealed partial class Game
                 b.Y = Math.Clamp(b.Y, Arena.Top, Arena.Ground);
                 if (b.Age > 1) b.X = Math.Clamp(b.X + b.Direction, Arena.Left, Arena.Right);
             }
-            else if (--b.Time <= 0)
+            else if (b.Letter < 0 && --b.Time <= 0)
             {
                 if (b.Prisoner is { } e)
                 {
@@ -105,6 +107,7 @@ sealed partial class Game
                 }
                 if (Math.Abs(forward) >= 12) continue;
                 Burst(h, b);
+                if (Extending) return;
                 break;
             }
         }
@@ -116,6 +119,15 @@ sealed partial class Game
         if (!Room.Vent(x) && !Room.OpenAt(x, 232)) x = 256 - x;
         bool bottom = Room.OpenAt(x, 232) && Room.Current(x, 232) == Wind.Up;
         if (!bottom && (!Room.Vent(x) || Room.Current(x, 32) != Wind.Down)) return;
+        if (pendingLetters > 0)
+        {
+            pendingLetters--;
+            Orbs.Add(new(x, bottom ? 232 : 32, 0)
+            {
+                Letter = letterPhase, Flow = bottom ? Wind.Up : Wind.Down
+            });
+            return;
+        }
         int roll = ((Tick / 128) * 13 + Round * 7) & 31;
         Element kind = roll < Room.Lightning ? Element.Lightning :
             roll < Room.Lightning + Room.Water ? Element.Water :
@@ -215,7 +227,9 @@ sealed partial class Game
 
     public void Burst(Hero h, Orb first)
     {
+        if (Extending) return;
         int enemies = 0;
+        bool letter = false;
         Orb? next = first;
         while (next != null && Orbs.Remove(next))
         {
@@ -224,6 +238,12 @@ sealed partial class Game
             {
                 Defeat(h, e, b.X, b.Y, Prizes.Fruit[Math.Min(enemies, Prizes.Fruit.Length - 1)]);
                 enemies++;
+            }
+            else if (b.Letter >= 0)
+            {
+                h.Letters |= 1 << b.Letter;
+                progress.LetterPops[b.Letter]++;
+                letter = true;
             }
             else
             {
@@ -238,16 +258,22 @@ sealed partial class Game
                 }
                 if (b.Kind != Element.Plain) Effects.Add(new(b.Kind, b.X, b.Y, -h.Facing, h));
             }
-            Bursts.Add(new(b.X, b.Y, Tick, b.Kind == Element.Plain));
+            Bursts.Add(new(b.X, b.Y, Tick, b.Plain));
             // Follow one new anchor in slot order, instead of flooding every branch.
             next = Orbs.FirstOrDefault(o => !o.Flying && Near(o.X, o.Y, b.X, b.Y, 20));
         }
         if (enemies > 1)
         {
+            // Sub CPU $0989 queues one letter per active player for each
+            // prisoner after the second in the same chain.
+            pendingLetters += (enemies - 2) * Heroes.Count(player => player.Lives > 0);
             int points = GroupBonus(enemies);
             Award(h, points);
             Notes.Add(new(h.X, h.Y - 12, Tick, h.Id, points, true));
         }
-        Sound?.Invoke(enemies switch { >= 5 => Cue.Chain, >= 2 => Cue.Bonus, _ => Cue.Pop });
+        if (letter) Sound?.Invoke(Cue.Letter);
+        if (!letter || enemies > 0)
+            Sound?.Invoke(enemies switch { >= 5 => Cue.Chain, >= 2 => Cue.Bonus, _ => Cue.Pop });
+        if (h.Letters == 0x3f) BeginExtend(h);
     }
 }

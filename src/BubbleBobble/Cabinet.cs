@@ -6,7 +6,7 @@ sealed partial class Game
     public int UiTick { get; private set; }
     public int RecordRound { get; private set; } = 32;
     int players;
-    public bool CanJoin => Scene == Scene.Playing && !Descending && !Warping && Heroes.Length == 1 &&
+    public bool CanJoin => Scene == Scene.Playing && !Descending && !Warping && !Extending && Heroes.Length == 1 &&
         Clear == 0;
 
     public void Coin()

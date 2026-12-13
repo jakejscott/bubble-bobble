@@ -28,6 +28,11 @@ sealed partial class Renderer
             return;
         }
         int t = game.Descending ? game.DescentTick : game.Tick;
+        if (game.ExtendTick >= Game.ExtendStart)
+        {
+            ExtendScreen(game);
+            return;
+        }
         if (game.WarpScroll)
         {
             int board = game.WarpBoard;

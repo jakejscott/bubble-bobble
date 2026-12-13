@@ -93,7 +93,7 @@ static class Program
                 p1 = p2 = default;
                 while (due >= 1) { g.AdvanceScreen(); due--; }
             }
-            assets.Update();
+            assets.Update(g);
             BeginTextureMode(canvas);
                 renderer.Draw(g);
             EndTextureMode();

@@ -6,7 +6,7 @@ sealed class Pickup(int x, int y, Prize prize, int lifetime, Cue sound)
     public readonly Cue Sound = sound;
     public int X = x, Y = y, Remaining = lifetime, Delay;
     public Tumble? Enemy;
-    public bool Falling;
+    public bool Falling, Large;
 }
 
 sealed partial class Game
@@ -35,10 +35,15 @@ sealed partial class Game
         while (h.LivesEarned < ExtraLives.Length && h.Score >= ExtraLives[h.LivesEarned])
         {
             h.LivesEarned++;
-            h.Lives++;
-            progress.RaiseRank();
-            Sound?.Invoke(Cue.Life);
+            GiveLife(h);
         }
+    }
+
+    void GiveLife(Hero h)
+    {
+        h.Lives++;
+        progress.RaiseRank();
+        Sound?.Invoke(Cue.Life);
     }
 
     void Defeat(Hero h, Monster e, int x, int y, Prize prize)
@@ -54,9 +59,21 @@ sealed partial class Game
         Drops.RemoveAll(p => p.Prize.IsUpgrade);
         // Only bubbles already present at clear can leave a 700-point drop.
         foreach (var orb in Orbs)
-            Bursts.Add(new(orb.X, orb.Y, Tick, orb.Kind == Element.Plain));
+        {
+            if (orb.Letter >= 0) pendingLetters++;
+            Bursts.Add(new(orb.X, orb.Y, Tick, orb.Plain));
+        }
         Orbs.Clear();
-        if (Prizes.ClearFood(Round, Heroes) is not { } prize) return;
+        Prize prize;
+        if (letterBonus >= 0)
+        {
+            var bonus = Prizes.LetterBonuses[letterBonus];
+            prize = bonus.Food;
+            Drops.Add(new(128, 0, bonus.Large, ClearDelay, Cue.Pop) { Large = true });
+            Sound?.Invoke(Cue.BigFood);
+        }
+        else if (Prizes.ClearFood(Round, Heroes) is { } normal) prize = normal;
+        else return;
         foreach (var pop in Bursts)
         {
             if (!pop.CanDrop) continue;
@@ -91,7 +108,9 @@ sealed partial class Game
                 (item.X, item.Y) = (enemy.X, enemy.Y);
                 item.Enemy = null;
             }
-            var h = Heroes.FirstOrDefault(h => h.Active && Near(h.X, h.Y, item.X, item.Y, 13));
+            // $8C1D moves the large food straight through shelves to the floor.
+            if (item.Large) item.Y = Math.Min(Arena.Ground - 8, item.Y + 2);
+            var h = Heroes.FirstOrDefault(h => h.Active && Near(h.X, h.Y, item.X, item.Y, item.Large ? 24 : 13));
             if (h != null)
             {
                 var prize = item.Prize;
@@ -99,7 +118,7 @@ sealed partial class Game
                 int y = item.Y;
                 while (Notes.Any(n => Tick - n.Start < 30 && Near(n.X, n.Y, item.X, y, 12)))
                     y -= 12;
-                Notes.Add(new(item.X, y, Tick, h.Id, prize.Points));
+                Notes.Add(new(item.X, y, Tick, h.Id, prize.Points, item.Large));
                 Sound?.Invoke(item.Sound);
                 Drops.RemoveAt(i);
                 if (prize.IsUpgrade) TakeUpgrade(h, prize);

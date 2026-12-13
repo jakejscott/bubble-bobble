@@ -39,9 +39,8 @@ sealed partial class Renderer
             if (round >= 10) Digit(0x176 + round / 10 * 2, 0);
             Digit(0x164 + round % 10 * 2, 8);
         }
-        foreach (var h in g.Heroes)
-            for (int i = 0; i < Math.Min(11, h.Lives - 1); i++)
-                Tiles(0x90 + h.Id, 7, h.Id == 0 ? i * 8 : 248 - i * 8, 232, 8);
+        Lives(g);
+        if (!g.Descending && !g.WarpScroll && !g.Room.Final) WallLetters(g);
 
         if (g.WarpScroll) return;
         int ready = g.Room.Final ? t - 120 : t;
@@ -55,6 +54,26 @@ sealed partial class Renderer
         {
             Text($"ROUND{round,3}", 96, 120);
             Text("READY !", 96, 136);
+        }
+    }
+
+    void Lives(Game g)
+    {
+        foreach (var h in g.Heroes)
+            for (int i = 0; i < Math.Min(11, h.Lives - 1); i++)
+                Tiles(0x90 + h.Id, 7, h.Id == 0 ? i * 8 : 248 - i * 8, 232, 8);
+    }
+
+    void WallLetters(Game g)
+    {
+        foreach (var h in g.Heroes)
+        for (int slot = 0; slot < 6; slot++)
+        {
+            int letter = slot;
+            if (h == g.ExtendPlayer)
+                letter = (slot + 5 - g.ExtendTick / 5 % 6) % 6;
+            else if ((h.Letters & (1 << slot)) == 0) continue;
+            Sprite(0x104 + letter * 4, h.Id == 0 ? 8 : 248, 120 + slot * 16, 13);
         }
     }
 
@@ -109,7 +128,12 @@ sealed partial class Renderer
         if (p.Large)
         {
             int x = Math.Clamp(p.X, 24, 232);
-            if (p.Value <= 8000)
+            if (p.Value is 10000 or 20000 or 30000)
+            {
+                Sprite(0x1904 + p.Value / 10000 * 4, x - 24, y, palette);
+                for (int i = 0; i < 3; i++) Sprite(0x1bec + i * 4, x - 8 + i * 16, y, palette);
+            }
+            else if (p.Value <= 8000)
             {
                 Sprite(p.Value switch { 2000 => 0x16cc, 4000 => 0x16d0, _ => 0x16d4 }, x - 8, y, palette);
                 Sprite(0x16c4, x + 8, y, palette);

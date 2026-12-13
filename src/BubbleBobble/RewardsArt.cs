@@ -32,6 +32,11 @@ sealed partial class Renderer
             int tile = 0xc04 + 16 * SpriteIndex(enemy.Kind);
             Sprite(tile + 4 * (enemy.Age / 5 % 4), enemy.X, enemy.Y, 7, enemy.Direction > 0);
         }
+        else if (item.Large)
+        {
+            for (int i = 0; i < 4; i++)
+                Sprite(item.Prize.Art + i * 4, item.X - 8 + (i % 2) * 16, item.Y - 8 + (i / 2) * 16, item.Prize.Palette);
+        }
         else if (item.Remaining > 90 || item.Remaining % 10 < 6)
             Sprite(item.Prize.Art, item.X, item.Y, item.Prize.Palette);
     }
@@ -44,6 +49,11 @@ sealed partial class Renderer
 
     void Bubble(Orb b)
     {
+        if (b.Letter >= 0)
+        {
+            Sprite(0x104 + 4 * b.Letter, b.X, b.Y, 13);
+            return;
+        }
         int frame = b.Age / 7 % 3;
         int code = b.Kind switch
         {

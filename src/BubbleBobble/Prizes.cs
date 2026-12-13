@@ -10,9 +10,10 @@ enum Upgrade
 
 enum Special { None, Clock, Bomb, Umbrella3, Umbrella5, Umbrella7 }
 
-readonly record struct Prize(int Art, int Palette, int Points, Upgrade Power = Upgrade.None, Special Effect = Special.None)
+readonly record struct Prize(int Art, int Palette, int Points, Upgrade Power = Upgrade.None,
+    Special Effect = Special.None, int LetterBonus = -1)
 {
-    public bool IsUpgrade => Power != Upgrade.None || Effect != Special.None;
+    public bool IsUpgrade => Power != Upgrade.None || Effect != Special.None || LetterBonus >= 0;
 }
 
 static class Prizes
@@ -44,6 +45,18 @@ static class Prizes
     public static readonly Prize BubbleRing = new(0xd2c, 10, 1000, Upgrade.BubbleRing);
     public static readonly Prize Lamp = new(0xd48, 10, 2000, Upgrade.Candies);
     public static readonly Prize Diamond = new(0xcac, 7, 10000);
+
+    // $B66C entries 40 down to 35, in EXTEND order. The pickup selects
+    // both the food from popped bubbles and a large prize at round clear.
+    public static readonly (Prize Pickup, Prize Food, Prize Large)[] LetterBonuses =
+    [
+        (new(0xcd8, 7, 500, LetterBonus: 0), new(0xfe0, 10, 700), new(0x1a6c, 10, 10000)),
+        (new(0xcd4, 7, 500, LetterBonus: 1), new(0xfdc, 10, 700), new(0x1a7c, 10, 10000)),
+        (new(0xcdc, 7, 500, LetterBonus: 2), new(0xf88, 9, 700), new(0x18bc, 9, 20000)),
+        (new(0xce0, 7, 500, LetterBonus: 3), new(0xf98, 9, 700), new(0x18ac, 9, 20000)),
+        (new(0xdbc, 10, 500, LetterBonus: 4), new(0xcf0, 9, 700), new(0x189c, 9, 30000)),
+        (new(0xdb8, 10, 500, LetterBonus: 5), new(0xfbc, 9, 700), new(0x188c, 9, 30000))
+    ];
 
     // Timed food is ordered by value. Solo play uses the first 30 entries.
     public static readonly Prize[] Food =
@@ -89,6 +102,7 @@ sealed class RewardProgress
 {
     public int Shots, Pops, Jumps, Distance, PreviousClearSeconds;
     public int Lightning, Fire, Water;
+    public readonly int[] LetterPops = new int[6];
     int speed, rapid, range, clocks;
     int rank = 7, floor, streak;
 
@@ -121,6 +135,12 @@ sealed class RewardProgress
     public Prize? NextUpgrade()
     {
         // $8667 selects a difficulty column. Scan $B4F2 in descending item ID.
+        for (int i = 0; i < LetterPops.Length; i++)
+        {
+            if (LetterPops[i] < 3) continue;
+            LetterPops[i] = 0;
+            return Prizes.LetterBonuses[i].Pickup;
+        }
         int lampAt = rank switch { < 5 => 1, < 8 => 2, < 12 => 3, _ => 4 };
         int bombAt = rank switch { < 5 => 10, < 8 => 13, < 12 => 16, _ => 19 };
         if (clocks >= lampAt) { clocks = 0; return Prizes.Lamp; }

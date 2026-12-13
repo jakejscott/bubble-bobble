@@ -1,13 +1,18 @@
 namespace BubbleBobble;
 
 enum Scene { Title, Select, Story, Playing, Paused, Lost, Won }
-enum Cue { Jump, Blow, Pop, Hurt, Clear, Collect, Bonus, Start, Fruit, Upgrade, Life, Chain, Hurry, Baron, Volley, Bomb }
+enum Cue
+{
+    Jump, Blow, Pop, Hurt, Clear, Collect, Bonus, Start, Fruit, Upgrade, Life, Chain,
+    Hurry, Baron, Volley, Bomb, Letter, BigFood
+}
 readonly record struct Input(int Move, bool Jump, bool Fire);
 readonly record struct Floater(int X, int Y, int Start, int Player, int Value, bool Large = false);
 sealed class Hero(int id)
 {
     public readonly int Id = id;
     public int Score, Lives = 3, LivesEarned;
+    public int Letters;
     public int X, Y, Facing, Air, Falling, Shield, Down, Stun, Cooldown, Spit;
     public int LaunchDirection, Steering;
     public bool Moving, Held, Latched, Thunder;
@@ -50,6 +55,7 @@ sealed partial class Game
         Campaign = campaign;
         Heroes = players == 2 ? [new(0), new(1)] : [new(0)];
         progress = new();
+        pendingLetters = letterPhase = 0;
         Load(round);
         Sound?.Invoke(Cue.Start);
     }
@@ -61,6 +67,8 @@ sealed partial class Game
         Scene = Scene.Playing;
         Enemies.Clear();
         ResetSpecials();
+        ExtendPlayer = null;
+        ExtendTick = 0;
         foreach (var h in Heroes) h.Powers &= ~Upgrade.Rings;
         foreach (var s in Room.Wave) Enemies.Add(new(s, Enemies.Count, round == 0 ? 0 : 180));
         StartHazards();
@@ -84,6 +92,8 @@ sealed partial class Game
     public void Step(Input one, Input two = default)
     {
         if (Scene != Scene.Playing) return;
+        letterPhase = (letterPhase + 1) % 6;
+        if (Extending) { StepExtend(); return; }
         if (Warping) { StepWarp(); return; }
         if (Descending) { StepDescent(); return; }
         if (Warning > 0) { Warning--; return; }
@@ -108,6 +118,7 @@ sealed partial class Game
                 continue;
             }
             if (h.Active) Control(h, h.Id == 0 ? one : two);
+            if (Extending) return;
         }
         if (Heroes.All(h => h.Lives == 0)) { Scene = Scene.Lost; return; }
         StepSpecials();
@@ -115,6 +126,7 @@ sealed partial class Game
             foreach (var e in Enemies)
                 if (!e.Captive) MoveEnemy(e);
         BubbleTick();
+        if (Extending) return;
         EffectTick();
         if (!Frozen) AdvanceHazards();
         RewardTick();
@@ -250,7 +262,11 @@ sealed partial class Game
             h.Y += dy;
             if (h.Y < Arena.Top && before >= Arena.Top && !Room.Vent(h.X)) { h.Y = Arena.Top; h.Air = 0; }
             if (dy >= 0 && Contact(h, before, true)) break;
-            if (dy < 0) Contact(h, before, false);
+            if (dy < 0)
+            {
+                Contact(h, before, false);
+                if (Extending) return;
+            }
             if (dy > 0 && Land(h.X, before, ref h.Y)) h.Air = h.Falling = 0;
             if (h.Y >= 256) { h.Y -= 256; h.Air = 0; }
         }
