@@ -28,18 +28,30 @@ sealed partial class Renderer
             return;
         }
         int t = game.Descending ? game.DescentTick : game.Tick;
+        if (game.WarpScroll)
+        {
+            int board = game.WarpBoard;
+            if (game.WarpOffset == 0) Board(game.Rooms[board]);
+            else ScrollingBoards(game.Rooms[board], game.Rooms[board + 1], game.WarpOffset);
+            DrawRectangle(0, 16, Game.Width, 16, Color.Black);
+            ScoreStrip(game);
+            Hud(game);
+            return;
+        }
         if (game.Descending)
         {
-            ScrollingBoards(game);
+            ScrollingBoards(game.Rooms[game.Round - 1], game.Room, game.Scroll);
             DrawRectangle(0, 16, Game.Width, 16, Color.Black);
         }
-        else Board(game.Room);
+        else Board(game.Room, frozen: game.Frozen);
         ScoreStrip(game);
+        if (game.BombAge >= 0) Explosion(game.Room.PowerX, game.Room.PowerY, game.BombAge);
         foreach (var p in game.Drops) DrawPickup(p);
+        int enemyTick = game.Descending ? t : game.EnemyTick;
         foreach (var e in game.Enemies)
         {
             if (e.Captive || e.Wait > 0) continue;
-            int frame = e.WindingUp ? 0 : (t / (e.Furious ? 4 : 6) + e.Entry.Delay) % 4;
+            int frame = e.WindingUp ? 0 : (enemyTick / (e.Furious ? 4 : 6) + e.Entry.Delay) % 4;
             int tile = e.Entry.Kind switch
             {
                 Species.Banebou => e.Motion == Motion.Leaping ? 0xb98 + 4 * (frame % 3) : 0xba4,

@@ -5,6 +5,25 @@ namespace BubbleBobble;
 
 sealed partial class Renderer
 {
+    // $A5E2–$A7CF builds successively larger squares of 16-pixel sprites.
+    void Explosion(int x, int y, int age)
+    {
+        if (age < 9) return;
+        int size = Math.Min(4, (age - 1) / 8);
+        int tile = size switch { 1 => 0x1804, 2 => 0x1808, 3 => 0x1818, _ => 0x183c };
+        for (int row = 0; row < size; row++)
+        for (int col = 0; col < size; col++)
+        {
+            Sprite(tile, x + col * 16 - (size - 1) * 8, y + row * 16 - (size - 1) * 8);
+            tile += 4;
+        }
+        if (size != 4) return;
+        Sprite(0x187c, x, y - 40);
+        Sprite(0x1880, x - 40, y);
+        Sprite(0x1884, x, y + 40);
+        Sprite(0x1888, x + 40, y);
+    }
+
     void DrawPickup(Pickup item)
     {
         if (item.Delay > 0) return;

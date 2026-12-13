@@ -90,7 +90,7 @@ sealed partial class Game
     void AdvanceHazards()
     {
         if (Boss != null) AdvanceBoss();
-        if (Enemies.Count > 0 && Tick >= chaseAt)
+        if (!ClockUsed && Enemies.Count > 0 && Tick >= chaseAt)
         {
             foreach (var h in Heroes)
                 if (h.Active && Barons.All(b => b.Target != h))

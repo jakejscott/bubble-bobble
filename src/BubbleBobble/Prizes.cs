@@ -1,9 +1,19 @@
 namespace BubbleBobble;
 
 [Flags]
-enum Upgrade { None = 0, Range = 1, Speed = 2, Rapid = 4, Shoes = 8 }
+enum Upgrade
+{
+    None = 0, Range = 1, Speed = 2, Rapid = 4, Shoes = 8,
+    WalkRing = 16, JumpRing = 32, BubbleRing = 64,
+    Candies = Range | Speed | Rapid, Rings = WalkRing | JumpRing | BubbleRing
+}
 
-readonly record struct Prize(int Art, int Palette, int Points, Upgrade Power = Upgrade.None);
+enum Special { None, Clock, Bomb, Umbrella3, Umbrella5, Umbrella7 }
+
+readonly record struct Prize(int Art, int Palette, int Points, Upgrade Power = Upgrade.None, Special Effect = Special.None)
+{
+    public bool IsUpgrade => Power != Upgrade.None || Effect != Special.None;
+}
 
 static class Prizes
 {
@@ -19,6 +29,21 @@ static class Prizes
         new(0xd80,10,100,Upgrade.Range), new(0xd54,9,100,Upgrade.Speed),
         new(0xd58,9,100,Upgrade.Rapid), new(0xd5c,9,100,Upgrade.Shoes)
     ];
+
+    // Bank 2 $B66C, entries 4–8, 15–17 and 24.
+    public static readonly Prize Clock = new(0xd60, 9, 200, Effect: Special.Clock);
+    public static readonly Prize Bomb = new(0xd64, 9, 200, Effect: Special.Bomb);
+    public static readonly Prize[] Umbrellas =
+    [
+        new(0xd68, 9, 200, Effect: Special.Umbrella3),
+        new(0xd6c, 9, 200, Effect: Special.Umbrella5),
+        new(0xd84, 10, 200, Effect: Special.Umbrella7)
+    ];
+    public static readonly Prize WalkRing = new(0xd24, 10, 1000, Upgrade.WalkRing);
+    public static readonly Prize JumpRing = new(0xd28, 10, 1000, Upgrade.JumpRing);
+    public static readonly Prize BubbleRing = new(0xd2c, 10, 1000, Upgrade.BubbleRing);
+    public static readonly Prize Lamp = new(0xd48, 10, 2000, Upgrade.Candies);
+    public static readonly Prize Diamond = new(0xcac, 7, 10000);
 
     // Timed food is ordered by value. Solo play uses the first 30 entries.
     public static readonly Prize[] Food =
@@ -63,9 +88,53 @@ static class Prizes
 sealed class RewardProgress
 {
     public int Shots, Pops, Jumps, Distance, PreviousClearSeconds;
+    public int Lightning, Fire, Water;
+    int speed, rapid, range, clocks;
+    int rank = 7, floor, streak;
+
+    // The default cabinet starts at rank seven. $2310 raises the minimum
+    // rank on consecutive clears. A lost life resets the streak.
+    public void ClearRound()
+    {
+        streak++;
+        if ((streak & 2) != 0) RaiseRank();
+        floor = Math.Max(floor, streak switch { 5 => 8, 10 => 15, 15 => 20, 20 => 25, 30 => 30, _ => 0 });
+        rank = Math.Max(rank, floor);
+    }
+
+    public void RaiseRank() => rank = Math.Min(30, rank + 1);
+
+    public void LoseLife()
+    {
+        streak = 0;
+        rank = Math.Max(floor, rank - 1);
+    }
+
+    public void Collect(Prize prize)
+    {
+        if ((prize.Power & Upgrade.Speed) != 0) speed++;
+        if ((prize.Power & Upgrade.Rapid) != 0) rapid++;
+        if ((prize.Power & Upgrade.Range) != 0) range++;
+        if (prize.Effect == Special.Clock) clocks++;
+    }
 
     public Prize? NextUpgrade()
     {
+        // $8667 selects a difficulty column. Scan $B4F2 in descending item ID.
+        int lampAt = rank switch { < 5 => 1, < 8 => 2, < 12 => 3, _ => 4 };
+        int bombAt = rank switch { < 5 => 10, < 8 => 13, < 12 => 16, _ => 19 };
+        if (clocks >= lampAt) { clocks = 0; return Prizes.Lamp; }
+        if (range >= 3) { range = 0; return Prizes.BubbleRing; }
+        if (rapid >= 3) { rapid = 0; return Prizes.JumpRing; }
+        if (speed >= 3) { speed = 0; return Prizes.WalkRing; }
+        if (Water >= 15)
+        {
+            int index = Water >= 25 ? 2 : Water >= 20 ? 1 : 0;
+            Water = 0;
+            return Prizes.Umbrellas[index];
+        }
+        if (Fire >= bombAt) { Fire = 0; return Prizes.Bomb; }
+        if (Lightning >= 12) { Lightning = 0; return Prizes.Clock; }
         if (Distance >= 12 * 256) { Distance &= 255; return Prizes.Upgrades[3]; }
         if (Jumps >= 35) { Jumps = 0; return Prizes.Upgrades[2]; }
         if (Pops >= 35) { Pops = 0; return Prizes.Upgrades[1]; }

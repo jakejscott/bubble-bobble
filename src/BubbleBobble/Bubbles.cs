@@ -30,6 +30,7 @@ sealed partial class Game
         h.Cooldown = h.Powered(Upgrade.Rapid) ? 5 : 20;
         if (Orbs.Count >= (Room.Final ? 18 : Limit)) return;
         progress.Shots++;
+        if (h.Powered(Upgrade.BubbleRing)) Award(h, 100);
         h.Spit = 12;
         var shot = new Orb(h.X & ~1, h.Y, h.Facing, h.Thunder ? Element.Lightning : Element.Plain) { Player = h.Id };
         // Vary empty bubble lifetimes from 8 to 15 seconds, reproducibly.
@@ -226,8 +227,15 @@ sealed partial class Game
             }
             else
             {
-                Award(h, 10);
-                if (b.Kind == Element.Plain) progress.Pops++;
+                Award(h, b.Kind == Element.Plain ? 10 : 100);
+                // $5F74 credits each popped bubble to its own shared counter.
+                switch (b.Kind)
+                {
+                    case Element.Plain: progress.Pops++; break;
+                    case Element.Fire: progress.Fire++; break;
+                    case Element.Water: progress.Water++; break;
+                    case Element.Lightning: progress.Lightning++; break;
+                }
                 if (b.Kind != Element.Plain) Effects.Add(new(b.Kind, b.X, b.Y, -h.Facing, h));
             }
             Bursts.Add(new(b.X, b.Y, Tick, b.Kind == Element.Plain));

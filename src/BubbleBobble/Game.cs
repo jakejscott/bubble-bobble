@@ -1,7 +1,7 @@
 namespace BubbleBobble;
 
 enum Scene { Title, Select, Story, Playing, Paused, Lost, Won }
-enum Cue { Jump, Blow, Pop, Hurt, Clear, Collect, Bonus, Start, Fruit, Upgrade, Life, Chain, Hurry, Baron, Volley }
+enum Cue { Jump, Blow, Pop, Hurt, Clear, Collect, Bonus, Start, Fruit, Upgrade, Life, Chain, Hurry, Baron, Volley, Bomb }
 readonly record struct Input(int Move, bool Jump, bool Fire);
 readonly record struct Floater(int X, int Y, int Start, int Player, int Value, bool Large = false);
 sealed class Hero(int id)
@@ -60,6 +60,8 @@ sealed partial class Game
         Tick = Clear = Warning = 0;
         Scene = Scene.Playing;
         Enemies.Clear();
+        ResetSpecials();
+        foreach (var h in Heroes) h.Powers &= ~Upgrade.Rings;
         foreach (var s in Room.Wave) Enemies.Add(new(s, Enemies.Count, round == 0 ? 0 : 180));
         StartHazards();
         DescentTick = -1;
@@ -82,12 +84,13 @@ sealed partial class Game
     public void Step(Input one, Input two = default)
     {
         if (Scene != Scene.Playing) return;
+        if (Warping) { StepWarp(); return; }
         if (Descending) { StepDescent(); return; }
         if (Warning > 0) { Warning--; return; }
         Tick++;
         Notes.RemoveAll(p => Tick - p.Start > (p.Large ? 100 : 52));
         Bursts.RemoveAll(p => Tick - p.Start >= PopDuration);
-        if (Tick == Room.HurryAt && Clear == 0)
+        if (!ClockUsed && BombAge < 0 && Tick == Room.HurryAt && Clear == 0)
         {
             Warning = 89;
             foreach (var e in Enemies) e.Furious = true;
@@ -107,30 +110,35 @@ sealed partial class Game
             if (h.Active) Control(h, h.Id == 0 ? one : two);
         }
         if (Heroes.All(h => h.Lives == 0)) { Scene = Scene.Lost; return; }
-        foreach (var e in Enemies)
-            if (!e.Captive) MoveEnemy(e);
+        StepSpecials();
+        if (!Frozen)
+            foreach (var e in Enemies)
+                if (!e.Captive) MoveEnemy(e);
         BubbleTick();
         EffectTick();
-        AdvanceHazards();
+        if (!Frozen) AdvanceHazards();
         RewardTick();
+        if (Warping || BombAge == 0) return;
         foreach (var h in Heroes)
         {
             if (!h.Active || h.Shield > 0 || Riding(h)) continue;
             if (!Danger(h) && !Enemies.Any(e => !e.Captive && !e.Entering && e.Guard == 0 &&
                 Near(e.X, e.Y, h.X, h.Y, 10))) continue;
             h.Down = 186;
+            progress.LoseLife();
             h.Powers = Upgrade.None;
             ResetThunder(h);
             Barons.RemoveAll(b => b.Target == h);
             // Losing a life ends escape anger. Hurry-up speed lasts for the room.
-            if (Tick < Room.HurryAt)
+            if (ClockUsed || Tick < Room.HurryAt)
                 foreach (var e in Enemies) e.Furious = false;
             Sound?.Invoke(Cue.Hurt);
         }
-        if (Enemies.Count != 0 || Boss != null) return;
+        if (Enemies.Count != 0 || Boss != null || BombAge >= 0) return;
         if (Clear == 0)
         {
             Clear = ClearDelay;
+            progress.ClearRound();
             Shots.Clear();
             Barons.Clear();
             ClearRewards();
@@ -192,6 +200,7 @@ sealed partial class Game
     void Leap(Hero h)
     {
         progress.Jumps++;
+        if (h.Powered(Upgrade.JumpRing)) Award(h, 500);
         h.Air = 1;
         h.LaunchDirection = h.Moving ? h.Facing : 0;
         h.Falling = 0;
@@ -226,7 +235,8 @@ sealed partial class Game
             else if (h.Falling == 0 && keys.Move != 0 && Room.OpenAt(h.X + keys.Move * 8, h.Y))
             {
                 h.X += keys.Move;
-                progress.Distance += steps;
+                progress.Distance++;
+                if (i == 0 && h.Powered(Upgrade.WalkRing)) Award(h, 10);
             }
             if (h.Air == 0 && Room.Supported(h.X, h.Y))
             {

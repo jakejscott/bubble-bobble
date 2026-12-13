@@ -42,8 +42,9 @@ sealed partial class Renderer(Assets assets)
         }
     }
 
-    void Board(Arena room, int offset = 0)
+    void Board(Arena room, int offset = 0, bool frozen = false)
     {
+        int palette = frozen ? 16 + (room.Palette + 3) % 8 : room.Palette;
         for (int row = 4; row <= 29; row++)
         for (int col = 0; col < 32; col++)
         {
@@ -67,22 +68,21 @@ sealed partial class Renderer(Assets assets)
                     _ => 0
                 };
             }
-            if (code != 0) Tiles(code, room.Palette, col * 8, row * 8 + offset, 8);
+            if (code != 0) Tiles(code, palette, col * 8, row * 8 + offset, 8);
         }
     }
 
-    void ScrollingBoards(Game game)
+    void ScrollingBoards(Arena previous, Arena next, int scroll)
     {
-        var previous = game.Rooms[game.Round - 1];
-        int offset = -game.Scroll;
+        int offset = -scroll;
         Board(previous, offset);
         // Extend the floor and ceiling across the space between playfields.
         for (int y = Game.Height; y < Game.RoomStride + 32; y += 8)
         {
-            var room = y < Game.RoomStride ? previous : game.Room;
+            var room = y < Game.RoomStride ? previous : next;
             Tiles(room.Tile, room.Palette, 0, y + offset, Game.Width);
         }
-        Board(game.Room, offset + Game.RoomStride);
+        Board(next, offset + Game.RoomStride);
     }
 
     void FloatingHero(Hero h, Game game)

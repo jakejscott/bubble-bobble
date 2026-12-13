@@ -20,7 +20,7 @@ sealed partial class Game
     void PrepareRewards()
     {
         Drops.Clear();
-        upgrade = progress.NextUpgrade();
+        upgrade = Room.Final ? null : progress.NextUpgrade();
         // The first room uses a repeatable pick. Later rewards favour a quick clear.
         int top = Heroes.Count(h => h.Lives > 0) == 1 ? 29 : 39;
         int index = Round == 0 ? 1 + (Best / 10 + Heroes.Length * 7) % 16
@@ -36,6 +36,7 @@ sealed partial class Game
         {
             h.LivesEarned++;
             h.Lives++;
+            progress.RaiseRank();
             Sound?.Invoke(Cue.Life);
         }
     }
@@ -49,8 +50,8 @@ sealed partial class Game
 
     void ClearRewards()
     {
-        progress.PreviousClearSeconds = Tick / 60;
-        Drops.RemoveAll(p => p.Prize.Power != Upgrade.None);
+        progress.PreviousClearSeconds = RoundSeconds;
+        Drops.RemoveAll(p => p.Prize.IsUpgrade);
         // Only bubbles already present at clear can leave a 700-point drop.
         foreach (var orb in Orbs)
             Bursts.Add(new(orb.X, orb.Y, Tick, orb.Kind == Element.Plain));
@@ -74,7 +75,7 @@ sealed partial class Game
         for (int i = Drops.Count - 1; i >= 0; i--)
         {
             var item = Drops[i];
-            if (item.Prize.Power != Upgrade.None && Tick >= Room.HurryAt - 180)
+            if (item.Prize.IsUpgrade && Tick >= Room.HurryAt - 180)
             {
                 Drops.RemoveAt(i);
                 continue;
@@ -95,13 +96,14 @@ sealed partial class Game
             {
                 var prize = item.Prize;
                 Award(h, prize.Points);
-                h.Powers |= prize.Power;
                 int y = item.Y;
                 while (Notes.Any(n => Tick - n.Start < 30 && Near(n.X, n.Y, item.X, y, 12)))
                     y -= 12;
                 Notes.Add(new(item.X, y, Tick, h.Id, prize.Points));
                 Sound?.Invoke(item.Sound);
                 Drops.RemoveAt(i);
+                if (prize.IsUpgrade) TakeUpgrade(h, prize);
+                if (Warping) return;
                 continue;
             }
             if (item.Falling)

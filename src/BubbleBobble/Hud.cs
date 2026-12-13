@@ -21,8 +21,9 @@ sealed partial class Renderer
     {
         int t = g.Descending ? g.DescentTick : g.Tick;
         bool previous = g.Descending && g.Scroll < Game.RoomStride;
-        int round = previous ? g.Round : g.Round + 1;
+        int round = g.WarpScroll ? g.WarpBoard + 1 : previous ? g.Round : g.Round + 1;
         int palette = g.Rooms[round - 1].Palette;
+        if (g.Frozen) palette = 16 + (palette + 3) % 8;
         void Digit(int code, int x)
         {
             Tiles(code, palette, x, 32, 8);
@@ -42,6 +43,7 @@ sealed partial class Renderer
             for (int i = 0; i < Math.Min(11, h.Lives - 1); i++)
                 Tiles(0x90 + h.Id, 7, h.Id == 0 ? i * 8 : 248 - i * 8, 232, 8);
 
+        if (g.WarpScroll) return;
         int ready = g.Room.Final ? t - 120 : t;
         if (g.CanJoin && ready is > 0 and <= 336) JoinSign(ready, g.Credits > 0);
         if (g.Warning > 0)
