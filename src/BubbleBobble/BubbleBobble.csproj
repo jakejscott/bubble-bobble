@@ -7,7 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Raylib-cs" Version="8.1.0" />
-    <Content Include="../../assets/**/*" Exclude="../../assets/tiles/**;../../assets/fonts/**;../../assets/shaders/**"
+    <Content Include="../../assets/**/*" Exclude="../../assets/tiles/**;../../assets/fonts/**"
              Link="assets/%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
